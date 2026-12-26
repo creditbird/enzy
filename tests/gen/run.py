@@ -26,6 +26,7 @@ import traceback
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = [f"examples/orders/{n}.rul" for n in ("health", "orders", "account", "jobs", "hooks")]
 RUNTIME = ["src/wire/enzy_wire.rul", "src/auth/enzy_auth.rul", "src/reactor/enzy_reactor.rul"]
+JSON_TAPE = str(pathlib.Path(os.environ.get("RUL_STDLIB") or (ROOT / "build/deps/rul/stdlib")) / "json_tape.rul")
 READER = "demo-key-reader-not-a-secret"
 WRITER = "demo-key-writer-not-a-secret"
 SECRET = b"demo-hmac-secret-not-for-production-use"
@@ -52,19 +53,23 @@ def free_port():
 def build(work):
     """Returns the port written into the program and the two binaries."""
     port = free_port()
-    outs = []
+    outs, schemas = [], []
     for name in ("a", "b"):
         out = work / name
         out.mkdir()
         run(str(ENZY), "gen", "--listen", f"127.0.0.1:{port}", "--out", str(out), *APP)
         outs.append((out / "enzy_entry.gen.rul").read_bytes())
-    check(outs[0] == outs[1], "two runs of enzy gen differ")
-    check(str(ROOT).encode() not in outs[0], "the output holds an absolute path")
+        schemas.append((out / "enzy_schema.gen.rul").read_bytes())
+    check(outs[0] == outs[1], "two runs of enzy gen differ (entry)")
+    check(schemas[0] == schemas[1], "two runs of enzy gen differ (schema)")
+    check(str(ROOT).encode() not in outs[0], "the entry output holds an absolute path")
+    check(str(ROOT).encode() not in schemas[0], "the schema output holds an absolute path")
     entry = str(work / "a" / "enzy_entry.gen.rul")
+    schema = str(work / "a" / "enzy_schema.gen.rul")
     binaries = {}
     for mode, flags in (("plain", []), ("optimize", ["--optimize"])):
         rl, exe = str(work / f"{mode}.rl"), str(work / mode)
-        run("rul", "link", *flags, *RUNTIME, *APP, entry, "-o", rl, "--entry", "app::main")
+        run("rul", "link", *flags, *RUNTIME, JSON_TAPE, schema, *APP, entry, "-o", rl, "--entry", "app::main")
         run("rul", "build", rl, "-o", exe)
         binaries[mode] = exe
     return port, binaries
@@ -232,10 +237,13 @@ def counters(s):
 
 def test_hooks_and_defer(s):
     before = counters(s)
-    idem = lambda value: key(WRITER) + [("Idempotency-Key", value)]
-    expect(s.ask("POST", "/orders", key(WRITER), b"{}"), 400)
-    expect(s.ask("POST", "/orders", idem("first"), b"{}"), 201, b'{"created":1}')
-    expect(s.ask("POST", "/orders", idem("replay"), b"{}"), 200, b'{"replayed":true}')
+    ct = [("Content-Type", "application/json")]
+    idem = lambda value: key(WRITER) + ct + [("Idempotency-Key", value)]
+    valid_body = b'{"customer":"Ada","quantity":2}'
+    expect(s.ask("POST", "/orders", key(WRITER) + ct, valid_body), 400)
+    expect(s.ask("POST", "/orders", idem("first"), valid_body), 201,
+           b'{"created":1,"customer":"Ada","quantity":2,"urgent":false,"items":0}')
+    expect(s.ask("POST", "/orders", idem("replay"), valid_body), 200, b'{"replayed":true}')
     expect(s.ask("GET", "/orders/stats", key(READER)), 200, b'{"created":1}')
     after = counters(s)
     step = {k: after[k] - before[k] for k in ("begin", "end", "audit")}
@@ -260,6 +268,59 @@ def test_hooks_and_defer(s):
     check(last["idle"] > after["idle"], f"no idle turn {after} {last}")
 
 
+def test_body_validation(s):
+    before = counters(s)
+    ct = lambda v="application/json": key(WRITER) + [("Content-Type", v), ("Idempotency-Key", "order-ok")]
+    valid = b'{"customer":"Ada","quantity":3}'
+
+    # 415: missing, wrong, or duplicate Content-Type (before idempotency_begin)
+    expect(s.ask("POST", "/orders", key(WRITER), valid), 415)
+    expect(s.ask("POST", "/orders", key(WRITER) + [("Content-Type", "text/plain")], valid), 415)
+    expect(s.ask("POST", "/orders", key(WRITER) + [("Content-Type", "application/json+ld")], valid), 415)
+    expect(s.ask("POST", "/orders", key(WRITER) + [("Content-Type", "application/json"), ("Content-Type", "application/json")], valid), 415)
+
+    # 400: malformed JSON, empty body, or non-object root (before idempotency_begin)
+    for bad_json in (b"", b"{", b'{"customer":"Ada",}', b"[1,2]", b'"hi"', b"42", b"true", b"null", b'{"a":1}{}'):
+        expect(s.ask("POST", "/orders", key(WRITER) + [("Content-Type", "application/json")], bad_json), 400)
+
+    # 422: missing required field, wrong type, i64 overflow, bad nested item, lone surrogate
+    for bad_val in (
+        b"{}",
+        b'{"customer":"Ada"}',
+        b'{"quantity":1}',
+        b'{"customer":123,"quantity":1}',
+        b'{"customer":null,"quantity":1}',
+        b'{"customer":"Ada","quantity":"1"}',
+        b'{"customer":"Ada","quantity":1.5}',
+        b'{"customer":"Ada","quantity":true}',
+        b'{"customer":"Ada","quantity":9223372036854775808}',
+        b'{"customer":"Ada","quantity":1,"urgent":"yes"}',
+        b'{"customer":"Ada","quantity":1,"urgent":null}',
+        b'{"customer":"Ada","quantity":1,"items":"nope"}',
+        b'{"customer":"Ada","quantity":1,"items":[{"sku":"S1"}]}',
+        b'{"customer":"Ada","quantity":1,"items":[{"sku":"S1","qty":1.2}]}',
+        b'{"customer":"\\uD800","quantity":1}',
+    ):
+        expect(s.ask("POST", "/orders", key(WRITER) + [("Content-Type", "application/json")], bad_val), 422)
+
+    # None of the 415/400/422 rejections may have called idempotency_begin, end, or audit.
+    mid = counters(s)
+    check({k: mid[k] - before[k] for k in ("begin", "end", "audit")} == {"begin": 0, "end": 0, "audit": 0},
+          f"hooks ran on rejected body: {before} -> {mid}")
+
+    # 201: valid minimal, case-insensitive Content-Type with charset parameter
+    expect(s.ask("POST", "/orders", ct("APPLICATION/JSON ; charset=utf-8"), valid), 201,
+           b'{"created":1,"customer":"Ada","quantity":3,"urgent":false,"items":0}')
+
+    # 201: valid full with optional fields, UTF-8, escapes, negative i64, nested array, extra field
+    full = '{"customer":"L\\u00ea \\"A\\"\\nB","quantity":-9223372036854775808,"urgent":true,"items":[{"sku":"S1","qty":2},{"sku":"S2","qty":5}],"extra":[1,2]}'.encode("utf-8")
+    r = s.ask("POST", "/orders", ct("application/json;charset=UTF-8"), full)
+    expect(r, 201)
+    data = json.loads(r.body)
+    check(data == {"created": 2, "customer": 'Lê "A"\nB', "quantity": -9223372036854775808, "urgent": True, "items": 2},
+          f"unexpected decoded response: {data}")
+
+
 def test_many_turns(s):
     """More requests than the bound of a `Loop proof=1`, pipelined."""
     batch, rounds = 500, 2200
@@ -277,7 +338,7 @@ def test_many_turns(s):
     print(f"      {seen} requests answered by one server")
 
 
-TESTS = [test_statuses, test_routing_and_auth, test_rate_limit, test_tokens, test_hooks_and_defer]
+TESTS = [test_statuses, test_routing_and_auth, test_rate_limit, test_tokens, test_hooks_and_defer, test_body_validation]
 
 
 def generator_errors(work):
@@ -340,9 +401,27 @@ End 0
         "star segment": (good.replace("/a", "/a/*"), "character not allowed"),
         "unknown hook typo": (good.replace("# @route", "# @initt\n# @route"), "unknown annotation"),
         "unknown auth typo": (good.replace("# @auth", "# @auht"), "unknown annotation"),
-        "unsupported schema": (good.replace("# @route", "# @schema Order\n# @route"), "@schema is not supported"),
-        "unsupported body": (good.replace("# @route", "# @body Order\n# @route"), "@body is not supported"),
         "utf8 bom": ("\ufeff" + good, "UTF-8 BOM"),
+        # @schema and @body build errors
+        "dup schema": (good.replace("# @route", "# @schema A { x: string }\n# @schema A { y: integer }\n# @route"), "duplicate @schema"),
+        "dup schema field": (good.replace("# @route", "# @schema A { x: string, x: integer }\n# @route"), "duplicate field"),
+        "sanitized field collision": (good.replace("# @route", "# @schema A { a-b: string, a_b: integer }\n# @route"), "collides"),
+        "unknown body schema": (good.replace("# @route GET /a", "# @route POST /a\n# @body Missing"), "unknown schema"),
+        "unknown ref schema": (good.replace("# @route", "# @schema A { b: Missing }\n# @route"), "unknown schema"),
+        "unknown array ref schema": (good.replace("# @route", "# @schema A { b: array<Missing> }\n# @route"), "unknown schema"),
+        "dup body": (good.replace("# @route GET /a", "# @schema A { x: string }\n# @route POST /a\n# @body A\n# @body A"), "two @body"),
+        "body on GET": (good.replace("# @route GET /a", "# @schema A { x: string }\n# @route GET /a\n# @body A"), "not allowed on GET"),
+        "body on HEAD": (good.replace("# @route GET /a", "# @schema A { x: string }\n# @route HEAD /a\n# @body A"), "not allowed on GET"),
+        "body on OPTIONS": (good.replace("# @route GET /a", "# @schema A { x: string }\n# @route OPTIONS /a\n# @body A"), "not allowed on GET"),
+        "body without route": (good.replace('# @route GET /a\n# @auth scheme="none"', "# @schema A { x: string }\n# @body A"), "@body without @route"),
+        "unclosed schema blank": (good.replace("# @route", "# @schema A {\n#   x: string\n\n# @route"), "unclosed @schema"),
+        "unclosed schema code": (good.replace("# @route", "# @schema A {\n#   x: string\nconst X = 1\n# @route"), "unclosed @schema"),
+        "unclosed schema eof": (good + "\n# @schema A {\n#   x: string\n", "unclosed @schema"),
+        "nested array type": (good.replace("# @route", "# @schema A { x: array<array<string>> }\n# @route"), "invalid field type"),
+        "bare array type": (good.replace("# @route", "# @schema A { x: array }\n# @route"), "invalid field type"),
+        "self cyclic schema": (good.replace("# @route", "# @schema A { a: A }\n# @route"), "cyclic schema"),
+        "mutual cyclic schema": (good.replace("# @route", "# @schema A { b: B }\n# @schema B { a: array<A> }\n# @route"), "cyclic schema"),
+        "reserved schema name": (good.replace("# @route", "# @schema string { x: integer }\n# @route"), "invalid schema name"),
     }
     for name, (text, word) in cases.items():
         path = work / "m.rul"
@@ -514,12 +593,64 @@ End 0
         check(done.returncode == 2, f"CLI {cli_args}: want exit 2, got {done.returncode} {done.stderr!r}")
         count += 1
 
-    # Valid --listen 0.0.0.0:8080 (exact "0" octets allowed)
+    # Valid --listen 0.0.0.0:8080 (exact "0" octets allowed); app without @body has no json.* regions
     out_zero = work / "out_zero"
     out_zero.mkdir()
     run(str(ENZY), "gen", "--listen", "0.0.0.0:8080", "--out", str(out_zero), str(p_one))
-    check("enzy_reactor::listen(0, 8080)" in (out_zero / "enzy_entry.gen.rul").read_text(),
-          "0.0.0.0:8080 did not emit listen(0, 8080)")
+    zero_text = (out_zero / "enzy_entry.gen.rul").read_text()
+    check("enzy_reactor::listen(0, 8080)" in zero_text, "0.0.0.0:8080 did not emit listen(0, 8080)")
+    check("json.src" not in zero_text and "enzy_schema::" not in zero_text,
+          "app without @body must not add json_tape regions or enzy_schema imports")
+    check(not (out_zero / "enzy_schema.gen.rul").exists(),
+          "app without @schema must not emit enzy_schema.gen.rul")
+    count += 1
+
+    # App with @schema but NO @body must still keep the exact 5 runtime regions in enzy_entry.gen.rul
+    p_schonly = work / "schema_only.rul"
+    p_schonly.write_text(good.replace("# @route", "# @schema Unused { x: string }\n# @route"))
+    out_schonly = work / "out_schonly"
+    out_schonly.mkdir()
+    run(str(ENZY), "gen", "--out", str(out_schonly), str(p_schonly))
+    schonly_entry = (out_schonly / "enzy_entry.gen.rul").read_text()
+    check("json.src" not in schonly_entry and "enzy_schema::" not in schonly_entry,
+          "app with @schema but no @body must not add json_tape regions to entry")
+    count += 1
+
+    # Multi-file forward schema references + empty schema: link plain and --optimize
+    p_mf1 = work / "mf1.rul"
+    p_mf2 = work / "mf2.rul"
+    p_mf1.write_text('''cap 0x0
+export func mf::post 0
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof auto rule=func_region_effect func=0 slot=none pre=owned post=owned
+# @schema Outer { inner: Inner, empty: Empty? }
+# @route POST /mf
+# @auth scheme="none"
+# @body Outer
+Func mf::post
+local %ctx = 0
+Return 0
+End 0
+''')
+    p_mf2.write_text('''cap 0x0
+export func mf2::noop 0
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_region_effect func=0 slot=none pre=owned post=owned
+# @schema Empty { }
+# @schema Inner { val: integer }
+Func mf2::noop
+Return 0
+End 0
+''')
+    out_mf = work / "out_mf"
+    out_mf.mkdir()
+    run(str(ENZY), "gen", "--out", str(out_mf), str(p_mf1), str(p_mf2))
+    run("rul", "check", "--module", str(out_mf / "enzy_schema.gen.rul"))
+    run("rul", "check", "--module", str(out_mf / "enzy_entry.gen.rul"))
+    for flags in ([], ["--optimize"]):
+        run("rul", "link", *flags, *RUNTIME, JSON_TAPE,
+            str(out_mf / "enzy_schema.gen.rul"), str(p_mf1), str(p_mf2), str(out_mf / "enzy_entry.gen.rul"),
+            "-o", str(out_mf / "mf.rl"), "--entry", "app::main")
     count += 1
 
     return count
