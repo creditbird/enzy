@@ -9,7 +9,7 @@ cmd="${1:-all}"
 
 # Tests running at once. A test with a large region costs ~200 MB, so keep this low.
 TEST_JOBS=4
-# Maximum number of `export region` declarations across the runtime modules.
+# Maximum number of RegionNew allocations across the runtime modules.
 REGION_BUDGET=5
 BUDGET_DIRS=(src/wire src/auth src/reactor)
 # Pinned sources that tests may link. `deps` fetches them; set the two variables
@@ -41,54 +41,54 @@ run_check() {
   done < <(find src tests -type f -name "*.rul" -print0 | sort -z)
 }
 
-# Prints the id used for build artifacts: tests/a/b_test.rul -> tests__a__b_test
-test_id() {
-  local id="${1%.rul}"
-  printf '%s' "${id//\//__}"
-}
-
 # Runs one test in both modes (plain link, then `--optimize`).
 # Writes build/test-core/<id>.log and prints one PASS/FAIL line.
 # Exit code: 0 pass, 1 fail.
 run_one_test() {
-  local test_file="$1"
-  local id log fail="" line first
-  id="$(test_id "$test_file")"
+  local id="$1"
+  local test_file="$2"
+  local log fail="" first
   log="build/test-core/$id.log"
   : >"$log"
 
   local start=$SECONDS
-  first="$(head -n 1 "$test_file" || true)"
-  first="${first%$'\r'}"
-  local -a listed=() link_files=()
-  if [[ "$first" =~ ^#[[:space:]]*link:[[:space:]]*(.*)$ ]]; then
-    read -r -a listed <<<"${BASH_REMATCH[1]}"
+  if [[ ! "$test_file" =~ ^[A-Za-z0-9_./-]+$ ]]; then
+    fail="invalid test file name (allowed: [A-Za-z0-9_./-])"
   fi
 
-  if [[ ! "$first" =~ ^#[[:space:]]*link: ]]; then
-    fail="missing '# link:' header on the first line"
-  elif ((${#listed[@]} == 0)); then
-    fail="'# link:' header lists no files"
-  else
-    local f path
-    for f in "${listed[@]}"; do
-      # The test itself is always linked last, so listing it is optional.
-      [[ "$f" == "$test_file" ]] && continue
-      case "$f" in
-        '${RUL_STDLIB}/'*) path="$RUL_STDLIB/${f#*/}" ;;
-        '${RUL_EXT}/'*) path="$RUL_EXT/${f#*/}" ;;
-        *) path="$f" ;;
-      esac
-      if [[ "$f" == /* || "$f" == *..* ]]; then
-        fail="linked file must be relative to the repo root: $f"
-        break
-      elif [[ ! -f "$path" ]]; then
-        fail="linked file not found: $f"
-        [[ "$path" == "$f" ]] || fail+=" (run ./scripts/build.sh deps)"
-        break
-      fi
-      link_files+=("$path")
-    done
+  local -a listed=() link_files=()
+  if [[ -z "$fail" ]]; then
+    first="$(head -n 1 "$test_file" || true)"
+    first="${first%$'\r'}"
+    if [[ "$first" =~ ^#[[:space:]]*link:[[:space:]]*(.*)$ ]]; then
+      read -r -a listed <<<"${BASH_REMATCH[1]}"
+    fi
+
+    if [[ ! "$first" =~ ^#[[:space:]]*link: ]]; then
+      fail="missing '# link:' header on the first line"
+    elif ((${#listed[@]} == 0)); then
+      fail="'# link:' header lists no files"
+    else
+      local f path
+      for f in "${listed[@]}"; do
+        # The test itself is always linked last, so listing it is optional.
+        [[ "$f" == "$test_file" ]] && continue
+        case "$f" in
+          '${RUL_STDLIB}/'*) path="$RUL_STDLIB/${f#*/}" ;;
+          '${RUL_EXT}/'*) path="$RUL_EXT/${f#*/}" ;;
+          *) path="$f" ;;
+        esac
+        if [[ "$f" == /* || "$f" == *..* ]]; then
+          fail="linked file must be relative to the repo root: $f"
+          break
+        elif [[ ! -f "$path" ]]; then
+          fail="linked file not found: $f"
+          [[ "$path" == "$f" ]] || fail+=" (run ./scripts/build.sh deps)"
+          break
+        fi
+        link_files+=("$path")
+      done
+    fi
   fi
 
   local mode out rc
@@ -154,15 +154,31 @@ run_test_core() {
     return 1
   fi
 
+  local t bad_name=0
+  for t in "${tests[@]}"; do
+    if [[ ! "$t" =~ ^[A-Za-z0-9_./-]+$ ]]; then
+      echo "[enzy] FAIL: invalid test file name (allowed: [A-Za-z0-9_./-]): $(printf '%q' "$t")" >&2
+      bad_name=1
+    fi
+  done
+  ((bad_name == 0)) || return 1
+
+  local -a job_args=()
+  local i id
+  for ((i = 0; i < ${#tests[@]}; i++)); do
+    printf -v id '%04d' "$((i + 1))"
+    job_args+=("$id" "${tests[$i]}")
+  done
+
   local start=$SECONDS
   local results="build/test-core/results.txt"
   : >"$results"
   # Each worker prints one line; keep it short so lines never interleave.
-  printf '%s\0' "${tests[@]}" |
-    xargs -0 -n 1 -P "$TEST_JOBS" bash "${BASH_SOURCE[0]}" _run-one |
+  printf '%s\0' "${job_args[@]}" |
+    xargs -0 -n 2 -P "$TEST_JOBS" bash "$ROOT/scripts/build.sh" _run-one |
     tee "$results" || true
 
-  local failed=0 total=${#tests[@]} t
+  local failed=0 total=${#tests[@]}
   failed="$(grep -c '^FAIL ' "$results" || true)"
   local passed
   passed="$(grep -c '^PASS ' "$results" || true)"
@@ -172,11 +188,13 @@ run_test_core() {
   fi
 
   if ((failed > 0)); then
-    for t in "${tests[@]}"; do
-      if ! grep -q "^PASS $t " "$results"; then
+    for ((i = 0; i < ${#tests[@]}; i++)); do
+      t="${tests[$i]}"
+      printf -v id '%04d' "$((i + 1))"
+      if ! awk -v p="PASS ${t} (" 'index($0, p) == 1 { found = 1; exit } END { exit !found }' "$results"; then
         echo
         echo "===== FAILED: $t ====="
-        cat "build/test-core/$(test_id "$t").log" 2>/dev/null || echo "(no log)"
+        cat "build/test-core/${id}.log" 2>/dev/null || echo "(no log)"
       fi
     done
     echo
@@ -188,11 +206,18 @@ run_test_core() {
 
 run_budget() {
   echo "[enzy] Checking runtime region budget (<= ${REGION_BUDGET}) and pure-Rul layout..."
-  local total=0 d n
+  local total=0 d n f c rc
   for d in "${BUDGET_DIRS[@]}"; do
     [[ -d "$d" ]] || continue
-    n="$(find "$d" -type f -name '*.rul' -print0 |
-      xargs -0 -r grep -h -E '^[[:space:]]*export[[:space:]]+region([[:space:]]|$)' | wc -l)"
+    n=0
+    while IFS= read -r -d '' f; do
+      rc=0
+      c="$(grep -c -E '^[[:space:]]*RegionNew([[:space:]]|$)' "$f")" || rc=$?
+      if ((rc > 1)); then
+        return "$rc"
+      fi
+      n=$((n + c))
+    done < <(find "$d" -type f -name '*.rul' -print0)
     echo "  $d: $n"
     total=$((total + n))
   done
@@ -200,7 +225,7 @@ run_budget() {
 
   local bad=0
   if ((total > REGION_BUDGET)); then
-    echo "[enzy] FAIL: $total export regions exceed the budget of $REGION_BUDGET" >&2
+    echo "[enzy] FAIL: $total RegionNew allocations exceed the budget of $REGION_BUDGET" >&2
     bad=1
   fi
 
@@ -231,7 +256,7 @@ case "$cmd" in
     ;;
   _run-one)
     # Internal: worker used by test-core.
-    run_one_test "${2:?test file required}"
+    run_one_test "${2:?test id required}" "${3:?test file required}"
     ;;
   all)
     run_check
