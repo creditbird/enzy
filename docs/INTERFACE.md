@@ -146,18 +146,20 @@ The module keeps one current identity because one request is handled at a time; 
 | Function | Returns | Meaning |
 |---|---|---|
 | `init()` | 0 | Creates `enzy.slots` and `enzy.events` and loads defaults. Runs after `enzy_wire::init`. |
-| `config(opt, value)` | 0 / -1 | `1` header deadline ms (5000), `2` body deadline ms (30000), `3` idle keep-alive ms (60000), `4` write stall ms (30000), `5` pipelined requests per connection per turn (16, `1..=16`), `6` longest wait inside `next_event` ms (1000). |
+| `config(opt, value)` | 0 / -1 | `1` header deadline ms (5000, `1..=3600000`), `2` body deadline ms (30000, `1..=3600000`), `3` idle keep-alive ms (60000, `1..=3600000`), `4` write stall ms (30000, `1..=3600000`), `5` pipelined requests per connection per turn (16, `1..=16`), `6` longest wait inside `next_event` ms (1000, `1..=60000`). |
 | `listen(ipv4, port)` | 0 / -errno | `ipv4` is an integer: `0x7F000001` is 127.0.0.1. |
-| `next_event()` | event | `> 0` a `ctx` with a complete request, `0` idle turn, `-1` the wakeup descriptor fired, `< -1` fatal `-errno`. |
-| `queue_response(ctx)` | 0 / -1 | Sends without blocking; the rest leaves when the socket is writable. `-1` if the client is gone. |
-| `defer(ctx)` | ticket | Keeps the request open while other work runs. Its slot is not reused until `resume`. The ticket is always positive. |
+| `next_event()` | event | `> 0` a `ctx` with a complete request, `0` idle turn (arrives at least once every `config 6` ms even under load), `-1` the wakeup descriptor fired, `< -1` fatal `-errno`. |
+| `queue_response(ctx)` | 0 / -1 | Sends without blocking; the rest leaves when the socket is writable. `-1` if the client is gone or `ctx` is not a request held by the app. |
+| `defer(ctx)` | ticket / -1 | Keeps the request open while other work runs. Its slot is not reused until `resume`. The ticket is always positive; `-1` if `ctx` is not a request held by the app. |
 | `resume(ticket)` | ctx / 0 | `0` if the client left or the ticket is stale; then there is nothing to send. Otherwise answer with `queue_response` as usual. |
-| `register_wakeup_fd(fd)` | 0 / -errno | Watches one eventfd owned by the app. The reactor drains it before returning `-1`. |
+| `register_wakeup_fd(fd)` | 0 / -errno | Watches one eventfd owned by the app; must be called after `listen` (returns `-9` / `-EBADF` before `listen`). The reactor drains it before returning `-1`. |
 | `now_ms()` | ms | Monotonic clock, read once per turn. |
 | `now_s()` | s | Wall clock in Unix seconds, read once per turn. |
-| `stat(id)` | i64 | `1` open connections, `2` accepted, `3` refused with 503, `4` evicted idle, `5` evicted incomplete, `6` times the listener paused, `7` deferred now. `-1` for an unknown id. |
+| `stat(id)` | i64 | `1` open connections, `2` accepted, `3` refused with 503, `4` evicted idle, `5` evicted incomplete requests and stalled responses, `6` times the listener paused, `7` deferred now. `-1` for an unknown id. |
 
-128 connection slots: 126 general and 2 reserved for `GET /health` and `GET /ready`.
+Up to 448 concurrent connections and 128 request slots: 126 general and 2 reserved for `GET` or `HEAD` `/health` and `/ready`. A connection holds a slot only from the first byte of a request until its response has been sent; idle connections hold no slot. When all 126 general slots are in use, a complete ordinary request evicts the oldest incomplete request (answering it with 408), or if none, the longest-stalled response that has made no write progress for over 5 seconds (closing it); if neither exists, it is refused with 503 (`Retry-After: 1`, `Connection: close`).
+
+An incomplete request that may still become one of those health checks waits in a reserved slot for up to 250 ms, then gets the 503. When the reserved slots are taken as well, a new request waits for a slot as long as complete requests are still queued for the app, but at most 250 ms; meanwhile a connection in a reserved slot that has already sent its next request is closed after the current response (`Connection: close`). Then the new request takes the place of the oldest request waiting in a reserved slot (answered with 503); if there is none, of the oldest incomplete request (408), then of a stalled ordinary response as above, then of a response in a reserved slot stalled for over 5 seconds; otherwise it is refused with 503. A health connection that pipelines more requests than one read returns is incomplete between two reads and can lose its place there.
 
 ## Linking
 

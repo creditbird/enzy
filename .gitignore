@@ -17,3 +17,7 @@ dist/
 .env.*
 .DS_Store
 *.swp
+
+# Python bytecode
+__pycache__/
+*.py[cod]

@@ -30,7 +30,7 @@ cd enzy
 
 1. **Pull-Based Non-Blocking Reactor (`<= 5` total framework regions)**:
    - `enzy_wire` (`cap 0x0`): HTTP/1.1 framing, `Transfer-Encoding: chunked`, `Expect: 100-continue`, `:param` / query decoding, and UTF-8 JSON writers.
-   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`): Single-reactor `epoll` keep-alive connection slab (`128` slots), non-blocking `EPOLLOUT` backpressure, dedicated `/health` reserve slots, and virtual-FD watermark throttling.
+   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`): Single-reactor `epoll` slab (`448` concurrent keep-alive connections, `128` request slots: `126` general + `2` reserved for `/health` and `/ready`), non-blocking `EPOLLOUT` backpressure, and virtual-FD watermark throttling.
    - `enzy_auth` (`cap 0x0`): Constant-time Bearer / API-key / HMAC verification, RBAC scope checks, and key/tenant rate limiting.
 2. **Compile-Time Framework Wiring (`enzy` CLI)**:
    - Scans `# @route`, `# @auth`, `# @body`, and `# @ok` annotations across application `.rul` files and emits an application-owned pull entrypoint (`enzy_entry.gen.rul`), JSON tape validators, and OpenAPI 3.1 / Scalar documentation before `rul link`.
@@ -55,7 +55,7 @@ export func orders::create ...
 <summary><strong>Advanced Configuration & Engineering Limits</strong></summary>
 
 - **Static Region Budget**: Rul enforces a hard ceiling of `64` regions per linked `.rl` executable. Enzy caps its runtime footprint at `<= 5` regions so large multi-module applications keep `>= 59` regions for domain state, databases, and cryptography.
-- **Virtual FD Headroom**: Rul's process-owned Virtual FD Table holds `1,024` entries (`3..=1026`). Enzy defaults to `128` concurrent keep-alive slots per process (exceeding Cloudflare Tunnel's default `100`-idle-connection pool while leaving ample headroom for database sockets and file descriptors).
+- **Virtual FD Headroom**: Rul's process-owned Virtual FD Table holds `1,024` entries (`3..=1026`). Enzy supports up to `448` concurrent keep-alive connections backed by `128` request slots (`126` general + `2` reserved for `/health` and `/ready`) per process—idle connections hold no request slot, exceeding Cloudflare Tunnel's default `100`-idle-connection pool while leaving ample headroom for database sockets and file descriptors.
 - **Least-Privilege Capabilities**: `enzy_reactor` deliberately omits `CAP_TASK` so single-threaded microservices remain strictly `CAP_NET | CAP_CLOCK | CAP_DIVERGE`; multi-threaded background writers connect via an optional external `eventfd` wakeup handle.
 
 </details>
