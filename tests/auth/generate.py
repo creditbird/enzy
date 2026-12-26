@@ -91,6 +91,28 @@ class Program:
         self.emit(f"{var} = Call 15({dst}, {self.const(raw) if raw else 0}, {len(raw)})")
         return var, dst, len(raw)
 
+    def fill(self, length, byte_val, extra=0):
+        """Fills length + extra bytes in enzy.buf with byte_val, returning (span_var, dst)."""
+        dst = self.top
+        self.top += length + extra + 1
+        assert self.top < 800_000, "test strings overflow the application area"
+        if extra:
+            self.emit(f"_ = Call 19({dst}, {length + extra}, {byte_val})")
+            var = self.name()
+            self.emit(f"{var} = ConstI64 {(dst << 32) | length}")
+        else:
+            var = self.name()
+            self.emit(f"{var} = Call 19({dst}, {length}, {byte_val})")
+        return var, dst
+
+    def bearer_spaces(self, spaces):
+        """Builds `Bearer` + spaces + `x` in enzy.buf and returns its span var."""
+        total = 6 + spaces + 1
+        var, dst = self.fill(total, 32)
+        self.emit(f"_ = Call 15({dst}, {self.const(b'Bearer')}, 6)")
+        self.emit(f"_ = Call 15({dst + total - 1}, {self.const(b'x')}, 1)")
+        return var
+
     def call(self, func, *args):
         var = self.name()
         parts = [self.span(a)[0] if isinstance(a, bytes) else str(a) for a in args]
@@ -161,10 +183,11 @@ class Program:
         out += [f"import func enzy_auth::{n} {i}" for i, (n, _) in enumerate(IMPORTS)]
         out += ["import func enzy_wire::init 14", "export func auth_test::main 20",
                 "proof 1 rule=loop_bound target=0 lo=0 hi=65536 witness=0",
+                "proof 2 rule=loop_bound target=0 lo=0 hi=100000 witness=0",
                 f'data seg 0 hex "{bytes(self.data or b"0").hex()}"',
                 "proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain",
                 "proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain"]
-        arity = [a for _, a in IMPORTS] + [0, 3, 2, 1, 3, 0, 0]
+        arity = [a for _, a in IMPORTS] + [0, 3, 2, 1, 3, 3, 0]
         for i, a in enumerate(arity):
             hi = ",".join(["i64"] * a) or "0"
             out.append(f"proof auto rule=func_sig target={i} lo={a} hi={hi} witness=i64")
@@ -285,8 +308,27 @@ End
 End
 End 1
 
+# fill(dst, len, byte): fills enzy.buf[dst .. dst+len] with byte, returns the span
 Func 19
-End 0
+local %dst = 0
+local %len = 1
+local %byte = 2
+local %i = 3
+%i = 0
+$b = Cast u8x1 %byte
+Block
+Loop proof=2
+  $done = CmpEq %i %len
+  BrIf $done 1
+  $d = Add %dst %i
+  RegionStore u8x1 0 $d $b
+  %i = Add %i 1
+  Br 0
+End
+End
+$hi = Shl %dst 32
+$span = BitOr $hi %len
+End $span
 """
 
 
@@ -396,6 +438,19 @@ def keys_test():
     # Re-running init forgets everything.
     p.expect(0, "init")
     p.expect(401, "check_api_key", K1)
+
+    # Oversized spans (> MAX_CRED / > MAX_BEARER): reject without trapping or clobbering.
+    over_k, over_off = p.fill(16385, 0x41, extra=16)
+    p.expect(-1, "add_key", over_k, p.span(t1)[0], 1)
+    p.slice_is(((over_off + 16384) << 32) | 17, b"A" * 17)
+    p.slice_is((over_off << 32) | 16, b"A" * 16)
+    huge_k, huge_off = p.fill(65537, 0x41)
+    p.expect(-1, "add_key", huge_k, p.span(t1)[0], 1)
+    p.slice_is(((huge_off + 65536) << 32) | 1, b"A")
+    add_key(p, K1, t1, 3, 0)
+    p.expect(0, "check_bearer", bearer(K1))
+    p.expect(401, "check_bearer", p.bearer_spaces(65537))
+    nobody(p)
     return p
 
 
@@ -610,6 +665,19 @@ def jwt_test():
     accept(token(ok))
     p.check(p.call("identity"), seen[4])
     reject(token(dict(ok, sub="u1"), secret=b"test-only-unregistered-secret-00000"))
+
+    # Oversized spans (> MAX_CRED / > MAX_BEARER): reject without trapping or clobbering.
+    accept(good)
+    p.expect(401, "check_hmac", p.bearer_spaces(65537), NOW)
+    nobody(p)
+    p.expect(0, "init")
+    over_s, over_off = p.fill(16385, 0x42, extra=16)
+    p.expect(-1, "add_secret", over_s)
+    p.slice_is(((over_off + 16384) << 32) | 17, b"B" * 17)
+    p.slice_is((over_off << 32) | 16, b"B" * 16)
+    huge_s, huge_off = p.fill(65537, 0x42)
+    p.expect(-1, "add_secret", huge_s)
+    p.slice_is(((huge_off + 65536) << 32) | 1, b"B")
     return p
 
 

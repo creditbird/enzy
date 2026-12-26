@@ -33,6 +33,7 @@ const MAX_MEMBERS = 32
 const MAX_DEPTH = 32
 const MAX_BUCKETS = 2048
 const MAX_CRED = 16384
+const MAX_BEARER = 32768
 const MAX_TOKEN = 4096
 const MAX_TENANT = 128
 const MIN_KEY = 16

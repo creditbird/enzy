@@ -54,6 +54,7 @@ const MAX_MEMBERS = 32
 const MAX_DEPTH = 32
 const MAX_BUCKETS = 2048
 const MAX_CRED = 16384
+const MAX_BEARER = 32768
 const MAX_TOKEN = 4096
 const MAX_TENANT = 128
 const MIN_KEY = 16
@@ -724,7 +725,9 @@ End
 %off = ShrU %cred 32
 %len = BitAnd %cred MASK32
 $short = CmpLt %len 8
-If $short
+$long = CmpGt %len MAX_BEARER
+$badlen = MaskOr $short $long
+If $badlen
   Return -1
 End
 %i = 0
@@ -2120,7 +2123,8 @@ $next = Add %n 1
 RegionStore i64x1 1 R_NSCOPES $next
 End %n
 
-# The key bytes are zeroed whenever the span is readable, accepted or not.
+# The key bytes are zeroed whenever the span is readable and within MAX_CRED,
+# accepted or not.
 Func enzy_auth::add_key
 local %key = 0
 local %tenant = 1
@@ -2139,11 +2143,13 @@ If $kbad
   Return -1
 End
 %len = BitAnd %key MASK32
+$long = CmpGt %len MAX_CRED
+If $long
+  Return -1
+End
 Block
   $short = CmpLt %len MIN_KEY
-  $long = CmpGt %len MAX_CRED
-  $badlen = MaskOr $short $long
-  BrIf $badlen 0
+  BrIf $short 0
   $tok = Call 4(%tenant)
   $tbad = CmpEq $tok 0
   BrIf $tbad 0
@@ -2201,13 +2207,15 @@ If $bad
   Return -1
 End
 %len = BitAnd %secret MASK32
+$long = CmpGt %len MAX_CRED
+If $long
+  Return -1
+End
 %off = ShrU %secret 32
 %n = RegionLoad i64x1 1 R_NSECRETS
 Block
   $short = CmpLt %len MIN_SECRET
-  $long = CmpGt %len MAX_CRED
-  $badlen = MaskOr $short $long
-  BrIf $badlen 0
+  BrIf $short 0
   $full = CmpEq %n MAX_SECRETS
   BrIf $full 0
   # Key block: the secret itself, or its digest when longer than one block.
