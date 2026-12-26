@@ -1,0 +1,80 @@
+# health: a public route that needs only the request and response regions.
+cap 0x0
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+
+import func enzy_wire::begin 0
+import func enzy_wire::w_raw 1
+export func health::setup 4
+export func health::ping 5
+
+# Proof 1 bounds every loop in the module.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+
+func_region_effect func=0 slots=0,1 pre=owned post=owned
+func_region_effect func=1 slots=0,1 pre=owned post=owned
+func_region_effect func=2 slots=0 pre=owned post=owned
+proof auto rule=func_region_effect func=3 slot=none pre=owned post=owned
+func_region_effect func=4 slots=0 pre=owned post=owned
+func_region_effect func=5 slots=0,1 pre=owned post=owned
+
+data seg 0 {
+  K_OK = "{\"ok\":true}"
+}
+
+Func 2
+local %i = 0
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i 11
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    $at = Add %i 0
+    RegionStore u8x1 0 $at $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# span of the literal at data offset %off, %len bytes
+Func 3
+local %off = 0
+local %len = 1
+$at = Add %off 0
+$hi = Shl $at 32
+$sp = BitOr $hi %len
+Return $sp
+End 0
+
+Func health::setup
+$c = Call 2()
+Return 0
+End 0
+
+# @route GET /plain
+# @auth scheme="none"
+Func health::ping
+local %ctx = 0
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+$o_sp = ConstI64 K_OK.off
+$l_sp = ConstI64 K_OK.len
+$sp = Call 3($o_sp, $l_sp)
+$w = Call enzy_wire::w_raw(%ctx, $sp)
+Return 0
+End 0

@@ -46,3 +46,6 @@ jobs:
 
       - name: Test core (plain and --optimize)
         run: ./scripts/build.sh test-core
+
+      - name: enzy gen on the sample application
+        run: ./scripts/build.sh gen

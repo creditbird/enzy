@@ -1,0 +1,321 @@
+# hooks: start-up and the other hooks. The credentials below are made up for
+# the example; a real program reads its own from a file.
+# hooks.state: 0 idle turns, 1 wakeups, 2 idempotency begins, 3 idempotency
+# ends, 4 audit records, 5 last audited result.
+cap NET|CLOCK|STDIO|DIVERGE
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.auth 2
+import region enzy.slots 3
+import region enzy.events 4
+import region orders.data 5
+import region jobs.state 6
+export region hooks.state 7
+
+import func health::setup 0
+import func orders::setup 1
+import func account::setup 2
+import func enzy_auth::add_scope 3
+import func enzy_auth::add_key 4
+import func enzy_auth::add_secret 5
+import func jobs::setup 6
+import func jobs::drain 7
+import func enzy_wire::known 8
+import func enzy_wire::begin 9
+import func enzy_wire::w_raw 10
+import func enzy_wire::w_i64 11
+export func hooks::boot 15
+export func hooks::on_idle 17
+export func hooks::on_wakeup 18
+export func hooks::idem_begin 19
+export func hooks::idem_end 20
+export func hooks::record 21
+export func hooks::report 23
+
+# Proof 1 bounds every loop in the module.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=4 lo=0 hi=1024 witness=i64:plain
+proof auto rule=region_decl target=5 lo=0 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=6 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=7 lo=0 hi=256 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=2 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=3 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=4 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=7 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=15 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=16 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=17 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=18 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=19 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=23 lo=1 hi=i64 witness=i64
+
+func_region_effect func=0 slots=0 pre=owned post=owned
+func_region_effect func=1 slots=0,5 pre=owned post=owned
+func_region_effect func=2 slots=0 pre=owned post=owned
+func_region_effect func=3 slots=0,2 pre=owned post=owned
+func_region_effect func=4 slots=0,2 pre=owned post=owned
+func_region_effect func=5 slots=0,2 pre=owned post=owned
+func_region_effect func=6 slots=0,6 pre=owned post=owned
+func_region_effect func=7 slots=0,1,3,4,6 pre=owned post=owned
+func_region_effect func=8 slots=0,1 pre=owned post=owned
+func_region_effect func=9 slots=0,1 pre=owned post=owned
+func_region_effect func=10 slots=0,1 pre=owned post=owned
+func_region_effect func=11 slots=0,1 pre=owned post=owned
+func_region_effect func=12 slots=0 pre=owned post=owned
+proof auto rule=func_region_effect func=13 slot=none pre=owned post=owned
+func_region_effect func=14 slots=0,7 pre=owned post=owned
+func_region_effect func=15 slots=0,2,5,6,7 pre=owned post=owned
+func_region_effect func=16 slots=7 pre=owned post=owned
+func_region_effect func=17 slots=7 pre=owned post=owned
+func_region_effect func=18 slots=0,1,3,4,6,7 pre=owned post=owned
+func_region_effect func=19 slots=0,1,7 pre=owned post=owned
+func_region_effect func=20 slots=7 pre=owned post=owned
+func_region_effect func=21 slots=7 pre=owned post=owned
+func_region_effect func=22 slots=0,1,7 pre=owned post=owned
+func_region_effect func=23 slots=0,1,7 pre=owned post=owned
+
+data seg 0 {
+  K_READER = "demo-key-reader-not-a-secret"
+  K_WRITER = "demo-key-writer-not-a-secret"
+  K_SECRET = "demo-hmac-secret-not-for-production-use"
+  K_TENANT = "demo-tenant"
+  K_OREAD = "orders.read"
+  K_OWRITE = "orders.write"
+  K_JOBS = "jobs.write"
+  K_REPLAY = "{\"replayed\":true}"
+  K_IDLE = "{\"idle\":"
+  K_WAKE = ",\"wakeup\":"
+  K_BEGIN = ",\"begin\":"
+  K_ENDN = ",\"end\":"
+  K_AUDIT = ",\"audit\":"
+  K_LAST = ",\"last\":"
+  K_CLOSE = "}"
+}
+
+Func 12
+local %i = 0
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i 208
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    $at = Add %i 4096
+    RegionStore u8x1 0 $at $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# span of the literal at data offset %off, %len bytes
+Func 13
+local %off = 0
+local %len = 1
+$at = Add %off 4096
+$hi = Shl $at 32
+$sp = BitOr $hi %len
+Return $sp
+End 0
+
+Func 14
+RegionNew i64x1 7 256
+$c = Call 12()
+RegionStore i64x1 7 0 0
+RegionStore i64x1 7 1 0
+RegionStore i64x1 7 2 0
+RegionStore i64x1 7 3 0
+RegionStore i64x1 7 4 0
+RegionStore i64x1 7 5 0
+Return 0
+End 0
+
+# @init
+Func hooks::boot
+local %tenant = 0
+local %read = 1
+local %write = 2
+local %jobs = 3
+$s = Call 14()
+$s1 = Call health::setup()
+$s2 = Call orders::setup()
+$s3 = Call account::setup()
+$o_n1 = ConstI64 K_OREAD.off
+$l_n1 = ConstI64 K_OREAD.len
+$n1 = Call 13($o_n1, $l_n1)
+$b1 = Call enzy_auth::add_scope($n1)
+%read = Shl 1 $b1
+$o_n2 = ConstI64 K_OWRITE.off
+$l_n2 = ConstI64 K_OWRITE.len
+$n2 = Call 13($o_n2, $l_n2)
+$b2 = Call enzy_auth::add_scope($n2)
+%write = Shl 1 $b2
+$o_n3 = ConstI64 K_JOBS.off
+$l_n3 = ConstI64 K_JOBS.len
+$n3 = Call 13($o_n3, $l_n3)
+$b3 = Call enzy_auth::add_scope($n3)
+%jobs = Shl 1 $b3
+$o_tenant = ConstI64 K_TENANT.off
+$l_tenant = ConstI64 K_TENANT.len
+%tenant = Call 13($o_tenant, $l_tenant)
+$o_k1 = ConstI64 K_READER.off
+$l_k1 = ConstI64 K_READER.len
+$k1 = Call 13($o_k1, $l_k1)
+$a1 = Call enzy_auth::add_key($k1, %tenant, %read)
+$bad1 = CmpLt $a1 0
+If $bad1
+  Return -1
+End
+$all0 = BitOr %read %write
+$all = BitOr $all0 %jobs
+$o_k2 = ConstI64 K_WRITER.off
+$l_k2 = ConstI64 K_WRITER.len
+$k2 = Call 13($o_k2, $l_k2)
+$a2 = Call enzy_auth::add_key($k2, %tenant, $all)
+$bad2 = CmpLt $a2 0
+If $bad2
+  Return -1
+End
+$o_k3 = ConstI64 K_SECRET.off
+$l_k3 = ConstI64 K_SECRET.len
+$k3 = Call 13($o_k3, $l_k3)
+$a3 = Call enzy_auth::add_secret($k3)
+$bad3 = CmpLt $a3 0
+If $bad3
+  Return -1
+End
+$fd = Call jobs::setup()
+Return $fd
+End 0
+
+Func 16
+local %cell = 0
+$v = RegionLoad i64x1 7 %cell
+$n = Add $v 1
+RegionStore i64x1 7 %cell $n
+Return 0
+End 0
+
+# @idle
+Func hooks::on_idle
+$c = Call 16(0)
+Return 0
+End 0
+
+# @wakeup
+Func hooks::on_wakeup
+$c = Call 16(1)
+$d = Call jobs::drain()
+Return 0
+End 0
+
+# Requires an Idempotency-Key. A six byte key stands for "seen before" here.
+# @idempotency_begin
+Func hooks::idem_begin
+local %ctx = 0
+$c = Call 16(2)
+$key = Call enzy_wire::known(%ctx, 4)
+$absent = CmpLt $key 0
+If $absent
+  Return 400
+End
+$len = BitAnd $key 4294967295
+$seen = CmpEq $len 6
+If $seen
+  $b = Call enzy_wire::begin(%ctx, 200, 1)
+  $o_sp = ConstI64 K_REPLAY.off
+  $l_sp = ConstI64 K_REPLAY.len
+  $sp = Call 13($o_sp, $l_sp)
+  $w = Call enzy_wire::w_raw(%ctx, $sp)
+  Return 1
+End
+Return 0
+End 0
+
+# @idempotency_end
+Func hooks::idem_end
+local %ctx = 0
+local %result = 1
+$c = Call 16(3)
+Return 0
+End 0
+
+# @audit
+Func hooks::record
+local %ctx = 0
+local %result = 1
+$c = Call 16(4)
+RegionStore i64x1 7 5 %result
+Return 0
+End 0
+
+# appends <label><counter>
+Func 22
+local %ctx = 0
+local %label = 1
+local %cell = 2
+$w1 = Call enzy_wire::w_raw(%ctx, %label)
+$v = RegionLoad i64x1 7 %cell
+$w2 = Call enzy_wire::w_i64(%ctx, $v)
+Return 0
+End 0
+
+# @route GET /hooks
+# @auth scheme="none"
+Func hooks::report
+local %ctx = 0
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+$o_s0 = ConstI64 K_IDLE.off
+$l_s0 = ConstI64 K_IDLE.len
+$s0 = Call 13($o_s0, $l_s0)
+$f0 = Call 22(%ctx, $s0, 0)
+$o_s1 = ConstI64 K_WAKE.off
+$l_s1 = ConstI64 K_WAKE.len
+$s1 = Call 13($o_s1, $l_s1)
+$f1 = Call 22(%ctx, $s1, 1)
+$o_s2 = ConstI64 K_BEGIN.off
+$l_s2 = ConstI64 K_BEGIN.len
+$s2 = Call 13($o_s2, $l_s2)
+$f2 = Call 22(%ctx, $s2, 2)
+$o_s3 = ConstI64 K_ENDN.off
+$l_s3 = ConstI64 K_ENDN.len
+$s3 = Call 13($o_s3, $l_s3)
+$f3 = Call 22(%ctx, $s3, 3)
+$o_s4 = ConstI64 K_AUDIT.off
+$l_s4 = ConstI64 K_AUDIT.len
+$s4 = Call 13($o_s4, $l_s4)
+$f4 = Call 22(%ctx, $s4, 4)
+$o_s5 = ConstI64 K_LAST.off
+$l_s5 = ConstI64 K_LAST.len
+$s5 = Call 13($o_s5, $l_s5)
+$f5 = Call 22(%ctx, $s5, 5)
+$o_end = ConstI64 K_CLOSE.off
+$l_end = ConstI64 K_CLOSE.len
+$end = Call 13($o_end, $l_end)
+$w = Call enzy_wire::w_raw(%ctx, $end)
+Return 0
+End 0

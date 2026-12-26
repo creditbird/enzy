@@ -1,0 +1,115 @@
+# account: handlers that read the identity, so they also hold enzy.auth.
+cap 0x0
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.auth 2
+
+import func enzy_wire::begin 0
+import func enzy_wire::w_raw 1
+import func enzy_auth::tenant 2
+import func enzy_wire::w_str 3
+export func account::setup 6
+export func account::me 8
+export func account::whoami 9
+
+# Proof 1 bounds every loop in the module.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=5 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+
+func_region_effect func=0 slots=0,1 pre=owned post=owned
+func_region_effect func=1 slots=0,1 pre=owned post=owned
+func_region_effect func=2 slots=0,2 pre=owned post=owned
+func_region_effect func=3 slots=0,1 pre=owned post=owned
+func_region_effect func=4 slots=0 pre=owned post=owned
+proof auto rule=func_region_effect func=5 slot=none pre=owned post=owned
+func_region_effect func=6 slots=0 pre=owned post=owned
+func_region_effect func=7 slots=0,1,2 pre=owned post=owned
+func_region_effect func=8 slots=0,1,2 pre=owned post=owned
+func_region_effect func=9 slots=0,1,2 pre=owned post=owned
+
+data seg 0 {
+  K_TENANT = "{\"tenant\":"
+  K_END = "}"
+}
+
+Func 4
+local %i = 0
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i 11
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    $at = Add %i 2048
+    RegionStore u8x1 0 $at $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# span of the literal at data offset %off, %len bytes
+Func 5
+local %off = 0
+local %len = 1
+$at = Add %off 2048
+$hi = Shl $at 32
+$sp = BitOr $hi %len
+Return $sp
+End 0
+
+Func account::setup
+$c = Call 4()
+Return 0
+End 0
+
+# {"tenant":<tenant of the caller>}
+Func 7
+local %ctx = 0
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+$o_key = ConstI64 K_TENANT.off
+$l_key = ConstI64 K_TENANT.len
+$key = Call 5($o_key, $l_key)
+$w1 = Call enzy_wire::w_raw(%ctx, $key)
+$t = Call enzy_auth::tenant()
+$w2 = Call enzy_wire::w_str(%ctx, $t)
+$o_end = ConstI64 K_END.off
+$l_end = ConstI64 K_END.len
+$end = Call 5($o_end, $l_end)
+$w3 = Call enzy_wire::w_raw(%ctx, $end)
+Return 0
+End 0
+
+# @route GET /me
+# @auth scheme="hmac" rate_limit="3/h tenant"
+Func account::me
+local %ctx = 0
+$r = Call 7(%ctx)
+Return $r
+End 0
+
+# @route GET /whoami
+# @auth scheme="bearer"
+Func account::whoami
+local %ctx = 0
+$r = Call 7(%ctx)
+Return $r
+End 0

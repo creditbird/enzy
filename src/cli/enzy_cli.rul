@@ -1,0 +1,87 @@
+# enzy: the command line tool. The first argument names the subcommand; each
+# subcommand module exports run(first), where `first` is the SysArgv index of
+# the first argument after that name, and returns the exit code (0 done, 1 input
+# error, 2 usage error).
+cap FS_READ|FS_WRITE|STDIO|DIVERGE
+
+default fg=1 pol=simd
+
+import region gen.text 0
+import region gen.out 1
+import region gen.tab 2
+export region cli.arg 3
+
+import func enzy_gen::run 0
+export func enzy_cli::main 1
+
+const ARG_BYTES = 64
+
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=ARG_BYTES witness=u8:plain
+
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=1 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=2 pre=owned post=owned
+func_region_effect func=1 slots=0..=3 pre=owned post=owned
+
+data seg 0 {
+  USAGE = "usage: enzy gen [--listen IPV4:PORT] [--out DIR] FILE.rul...\n"
+}
+
+Func enzy_cli::main
+local %i = 0
+local %code = 1
+RegionNew u8x1 3 ARG_BYTES
+%code = 2
+$argc = SysArgc i64x1 a=0 b=0
+$some = CmpGt $argc 0
+If $some
+  $z = ConstI64 0
+  $max = ConstI64 ARG_BYTES
+  $n = SysArgv $z 3 $z $max
+  # the subcommand is exactly "gen"
+  $len3 = CmpEq $n 3
+  If $len3
+    $c0 = RegionLoad u8x1 3 0
+    $c1 = RegionLoad u8x1 3 1
+    $c2 = RegionLoad u8x1 3 2
+    $w0 = Cast $c0
+    $w1 = Cast $c1
+    $w2 = Cast $c2
+    $g = CmpEq $w0 103
+    $e = CmpEq $w1 101
+    $m = CmpEq $w2 110
+    $ge = MaskAnd $g $e
+    $gen = MaskAnd $ge $m
+    If $gen
+      $r = Call enzy_gen::run(1)
+      %code = $r
+      _ = SysExit $r
+    End
+  End
+End
+# unknown or missing subcommand
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i USAGE.len
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    RegionStore u8x1 3 %i $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$fd = ConstI64 2
+$off = ConstI64 0
+$len = ConstI64 USAGE.len
+$wr = SysWrite i64x1 a=$fd b=3 c=$off d=$len
+$two = ConstI64 2
+_ = SysExit $two
+Return 2
+End 0
