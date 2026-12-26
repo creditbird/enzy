@@ -327,22 +327,48 @@ build_gate_app() {
   printf '%s\n' "$out"
 }
 
+_socket_child_pid=""
+_stop_socket_child() {
+  local sig="$1"
+  if [[ -n "${_socket_child_pid:-}" ]]; then
+    kill -TERM -- "-$_socket_child_pid" 2>/dev/null || kill -TERM "$_socket_child_pid" 2>/dev/null || true
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 -- "-$_socket_child_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL -- "-$_socket_child_pid" 2>/dev/null || kill -KILL "$_socket_child_pid" 2>/dev/null || true
+    wait "$_socket_child_pid" 2>/dev/null || true
+    _socket_child_pid=""
+  fi
+  exit $((128 + sig))
+}
+
 run_test_sockets() {
-  local f mode bin rc=0
+  local f mode bin rc=0 step_rc=0
   for f in "$REACTOR_RUN" "$GATE_APP"; do
     if [[ ! -f "$f" ]]; then
       echo "[enzy] FAIL: $f not found. test-sockets needs the reactor tests and the test application." >&2
       return 1
     fi
   done
+  trap '_stop_socket_child 2' INT
+  trap '_stop_socket_child 15' TERM
+  trap '_stop_socket_child 1' HUP
   for mode in plain optimize; do
-    bin="$(build_gate_app "$mode")" || return 1
+    bin="$(build_gate_app "$mode")" || { trap - INT TERM HUP; return 1; }
     echo "[enzy] Reactor socket tests on the $mode build..."
-    python3 "$REACTOR_RUN" --binary "$bin" || {
+    setsid python3 "$REACTOR_RUN" --binary "$bin" &
+    _socket_child_pid=$!
+    step_rc=0
+    wait "$_socket_child_pid" || step_rc=$?
+    _socket_child_pid=""
+    if ((step_rc != 0)); then
       echo "[enzy] FAIL: reactor socket tests failed ($mode build)" >&2
       rc=1
-    }
+    fi
   done
+  trap - INT TERM HUP
   ((rc == 0)) || return 1
   echo "[enzy] test-sockets: passed on the plain and the --optimize build"
 }
@@ -352,8 +378,22 @@ run_gates() {
   local binary="" only=""
   while (($#)); do
     case "$1" in
-      --only) only="${2:?--only needs gate numbers, like 2 or 1,3}"; shift 2 ;;
-      --binary) binary="${2:?--binary needs a path}"; shift 2 ;;
+      --only)
+        if (($# < 2)) || [[ -z "$2" ]]; then
+          echo "build.sh: --only needs gate numbers, like 2 or 1,3" >&2
+          return 2
+        fi
+        only="$2"
+        shift 2
+        ;;
+      --binary)
+        if (($# < 2)) || [[ -z "$2" ]]; then
+          echo "build.sh: --binary needs a path" >&2
+          return 2
+        fi
+        binary="$2"
+        shift 2
+        ;;
       *) echo "Usage: $0 gates [--only N[,N]] [--binary <path>]" >&2; return 2 ;;
     esac
   done
@@ -366,7 +406,7 @@ run_gates() {
   fi
   local -a args=(--binary "$binary")
   [[ -z "$only" ]] || args+=(--only "$only")
-  python3 "$GATES_RUN" "${args[@]}"
+  exec python3 "$GATES_RUN" "${args[@]}"
 }
 
 case "$cmd" in

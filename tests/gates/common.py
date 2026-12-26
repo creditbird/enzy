@@ -40,7 +40,7 @@ class ServerDied(GateError):
 # ----------------------------------------------------------- process tracking
 
 _tracked = {}
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 def track(p):
@@ -87,6 +87,8 @@ def install_cleanup():
 
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, on_signal)
 
 
 # --------------------------------------------------------------------- http
@@ -127,6 +129,8 @@ def free_port():
 
 
 def port_is_free(port):
+    if not isinstance(port, int) or not (1 <= port <= 65535):
+        return False
     s = socket.socket()
     try:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -138,10 +142,20 @@ def port_is_free(port):
         s.close()
 
 
+TAIL_MAX_BYTES = 65536
+
+
 def tail(path, n=15):
     try:
-        with open(path, "r", errors="replace") as f:
-            lines = f.read().splitlines()
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            start = max(0, size - TAIL_MAX_BYTES)
+            f.seek(start)
+            data = f.read(TAIL_MAX_BYTES)
+        lines = data.decode("utf-8", errors="replace").splitlines()
+        if start > 0 and len(lines) > 1:
+            lines = lines[1:]
         return "\n".join("    " + ln for ln in lines[-n:]) or "    (empty)"
     except OSError:
         return "    (no log)"

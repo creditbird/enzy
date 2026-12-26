@@ -69,7 +69,7 @@ The target binary must accept `<port>` as its first argument, listen on
 | `GET /ready?release=1` | Releases all deferred `/hold` requests (`200 OK`, `{"held":true}`) and responds `200 OK` with `{"released":N}`. |
 | `GET /plain` | Lightweight normal-slot endpoint; responds `200 OK` (`{"ok":true}`). |
 | `GET /num/<id>` | Echoes `<id>` in `200 OK` (`{"n":<id>}`) for pipelined ordering checks. |
-| `GET /big` | Responds `200 OK` with a 1,000,000-byte body (`application/octet-stream`). |
+| `GET /big` | Responds `200 OK` with a 1,000,000-byte body (`text/plain`). |
 | `GET /hold` | Defers the response while holding a request slot until `GET /ready?release=1`. |
 | `POST /fds?n=<N>` | When `N > 0`, opens up to `N` non-blocking descriptors until the descriptor limit is reached; when `N = 0`, closes all opened descriptors. Responds `200 OK` with `{"open":K}`. |
 

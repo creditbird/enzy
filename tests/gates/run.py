@@ -46,6 +46,8 @@ def main():
     ap.add_argument("--port", type=int, help="fixed port (default: a free one per run)")
     ap.add_argument("--logdir", default=None, help="where server logs go")
     args = ap.parse_args()
+    if args.port is not None and not (1 <= args.port <= 65535):
+        ap.error("--port must be between 1 and 65535")
     gates = parse_only(args.only)
 
     root = os.path.dirname(os.path.dirname(HERE))

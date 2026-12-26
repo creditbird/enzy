@@ -697,8 +697,14 @@ def attack_pipeline(cfg):
     sel = selectors.DefaultSelector()
     sel.register(s, EV_R | EV_W)
     out("READY")
-    while next_cmd(0.1) != "GO":
-        pass
+    while True:
+        c = next_cmd(0.1)
+        if c == "GO":
+            break
+        if c == "STOP":
+            sel.close()
+            s.close()
+            return {"closed": True}
     t_start = time.monotonic()
     batches, total, mismatch, error = 0, 0, None, None
     batch_s = []
