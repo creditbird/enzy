@@ -30,7 +30,7 @@ cd enzy
 
 1. **Tầng Runtime Pull không chặn (`<= 5` region cho toàn bộ framework)**:
    - `enzy_wire` (`cap 0x0`): Bộ phân tích HTTP/1.1, giải mã `Transfer-Encoding: chunked`, `Expect: 100-continue`, tách `:param` / query và bộ ghi JSON UTF-8 an toàn.
-   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`): Vòng lặp `epoll` đơn luồng dạng Pull quản lý bảng kết nối keep-alive (`128–256` slot), kiểm soát luồng ghi `EPOLLOUT` không chặn, chừa riêng slot ưu tiên cho `/health` và tự hãm nhận kết nối khi chạm ngưỡng FD ảo.
+   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`): Vòng lặp `epoll` đơn luồng dạng Pull quản lý bảng kết nối keep-alive (`128` slot), kiểm soát luồng ghi `EPOLLOUT` không chặn, chừa riêng slot ưu tiên cho `/health` và tự hãm nhận kết nối khi chạm ngưỡng FD ảo.
    - `enzy_auth` (`cap 0x0`): Đối chiếu Bearer / API-key / HMAC hằng thời gian, kiểm tra quyền RBAC và giới hạn tần suất theo khoá hoặc tenant.
 2. **Nối dây lúc Build (`enzy` CLI)**:
    - Quét chú thích `# @route`, `# @auth`, `# @body`, `# @ok` trên các tệp `.rul` nghiệp vụ để tự sinh tệp điều phối phía ứng dụng (`enzy_entry.gen.rul`), bộ kiểm tra dữ liệu trên `json_tape` và tài liệu OpenAPI 3.1 / Scalar UI trước bước `rul link`.
@@ -55,7 +55,7 @@ export func orders::create ...
 <summary><strong>Cấu hình nâng cao & Giới hạn kỹ thuật</strong></summary>
 
 - **Ngân sách Region tĩnh**: Mỗi chương trình Rul sau khi liên kết có trần cứng `64` region. Enzy giới hạn toàn bộ phần runtime ở mức `<= 5` region để các ứng dụng lớn còn tối thiểu `59` region cho dữ liệu nghiệp vụ, cơ sở dữ liệu và mật mã.
-- **Trần bảng FD ảo**: Tiến trình Rul quản lý bảng `1.024` FD ảo (`3..=1026`). Enzy đặt mặc định `128–256` slot keep-alive đồng thời trên mỗi tiến trình (vượt mức 100 kết nối rảnh mặc định của Cloudflare Tunnel mà vẫn dư rộng cho kết nối DB và tệp).
+- **Trần bảng FD ảo**: Tiến trình Rul quản lý bảng `1.024` FD ảo (`3..=1026`). Enzy đặt mặc định `128` slot keep-alive đồng thời trên mỗi tiến trình (vượt mức 100 kết nối rảnh mặc định của Cloudflare Tunnel mà vẫn dư rộng cho kết nối DB và tệp).
 - **Cô lập quyền tối thiểu (`CapabilityMask`)**: `enzy_reactor` không ép cờ `CAP_TASK` để các dịch vụ 1 luồng giữ quyền nhỏ nhất `CAP_NET | CAP_CLOCK | CAP_DIVERGE`; các dịch vụ có luồng ghi nền kết nối qua một đầu cắm `eventfd` đánh thức tuỳ chọn.
 
 </details>

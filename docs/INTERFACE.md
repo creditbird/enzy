@@ -78,6 +78,8 @@ Fields an app may read with `RegionLoad` from `enzy.meta` at `ctx + n`; everythi
 | Body, after decoding | 507904 bytes | 413 |
 | Response body | 1044480 bytes | 500 |
 
+A request line that never ends is answered with 414. Chunk sizes and separators count against the 524288 request bytes, so a body close to the limit that arrives in very small chunks gets 413. One empty line before the request line is skipped.
+
 ## enzy_wire (`cap 0x0`)
 
 | Function | Returns | Meaning |
@@ -85,8 +87,8 @@ Fields an app may read with `RegionLoad` from `enzy.meta` at `ctx + n`; everythi
 | `init()` | 0 | Creates `enzy.buf` and `enzy.meta` and loads defaults. Must run before any other call and before the app writes to its static area. |
 | `config(opt, value)` | 0 / -1 | `1` max body bytes (default and ceiling 507904). |
 | `tick(now_s)` | 0 | Reactor only. Refreshes the `Date` header, which is rebuilt once per second. |
-| `reset(ctx, rx_off)` | 0 | Reactor only. Starts a new request at `rx_off`. |
-| `feed(ctx, n)` | code | Reactor only. `n` new bytes were appended after the ones already seen. `0` need more, `1` request complete, `2` headers complete and the client waits for `100 Continue` (returned once), negative: `-status` to answer with before closing. A request that started at offset 0 of the slot and filled its 524288 bytes without being complete gets `-413`; one that started later gets `0`, and the reactor moves it to the front before reading more. |
+| `reset(ctx, rx_off)` | 0 | Reactor only. Starts a new request at `rx_off`, counted from the start of the slot. |
+| `feed(ctx, n)` | code | Reactor only. `n` new bytes were appended after the ones already seen. `0` need more, `1` request complete, `2` headers complete, no body byte has arrived and an HTTP/1.1 client waits for `100 Continue` (returned once), negative: `-status` to answer with before closing. A request that started at offset 0 of the slot and filled its 524288 bytes without being complete gets `-413`; one that started later gets `0`, and the reactor moves it to the front before reading more. The bytes of an incomplete request are never rewritten, so after the move `reset` and `feed` can read them again. |
 | `consumed(ctx)` | bytes | Reactor only. Raw bytes used by the completed request; the next pipelined request starts there. |
 | `interim()` | span | Reactor only. The bytes `HTTP/1.1 100 Continue\r\n\r\n`. |
 | `finish(ctx)` | span | Reactor only. Back-fills status line, headers and `Content-Length`; returns everything to send. |
@@ -98,13 +100,13 @@ Fields an app may read with `RegionLoad` from `enzy.meta` at `ctx + n`; everythi
 | `header(ctx, name)` | span / -1 / -2 | Case-insensitive header lookup, surrounding whitespace trimmed. Same `-1` / `-2` rule. |
 | `known(ctx, id)` | span / -1 / -2 | Header recorded while parsing: `1` Authorization, `2` Content-Type, `3` X-API-Key, `4` Idempotency-Key, `5` X-Request-Id, `6` If-None-Match, `7` Origin, `8` Accept. |
 | `begin(ctx, status, type)` | 0 | Starts a response, dropping anything written before. `type`: `0` none, `1` JSON, `2` plain text, `3` HTML (all UTF-8). |
-| `resp_header(ctx, name, value)` | 0 / -1 | Adds a header after `begin` or `fail`. `-1` if it contains CR, LF or NUL, does not fit, or is `Content-Length`, `Transfer-Encoding`, `Connection` or `Date`. |
+| `resp_header(ctx, name, value)` | 0 / -1 | Adds a header after `begin` or `fail`. `-1` if the name is not a valid token, the value contains CR, LF or NUL, the header does not fit, or it is `Content-Length`, `Transfer-Encoding`, `Connection` or `Date`. |
 | `retry_after(ctx, seconds)` | 0 | Adds `Retry-After`. |
 | `w_raw(ctx, bytes)` | 0 / -1 | Appends bytes as they are. |
 | `w_byte(ctx, byte)` | 0 / -1 | Appends one byte. |
 | `w_str(ctx, text)` | 0 / -1 | Appends a quoted, escaped JSON string (RFC 8259). Invalid UTF-8 becomes U+FFFD. |
 | `w_i64(ctx, value)` | 0 / -1 | Appends a decimal integer, including the minimum i64. |
-| `w_f64(ctx, value:f64)` | 0 / -1 | Appends the shortest JSON number that reads back to the same f64. NaN and infinities become `null`. |
+| `w_f64(ctx, value:f64)` | 0 / -1 | Appends the shortest JSON number that reads back to the same f64, in plain or exponent form (`1000` is written `1e3`). Negative zero stays `-0.0`. NaN and infinities become `null`. |
 | `w_bool(ctx, value)` | 0 / -1 | Appends `true` or `false`. |
 | `w_null(ctx)` | 0 / -1 | Appends `null`. |
 | `tx_reserve(ctx, n)` | off / -1 | Reserves `n` body bytes and returns their offset, so an app can copy straight from its own region. |
@@ -122,15 +124,15 @@ Error envelope: `{"error":{"code":"not_found","message":"Not found"}}`.
 |---|---|---|
 | `init()` | 0 | Creates `enzy.auth`. With nothing configured every check answers 401. |
 | `config(opt, value)` | 0 / -1 | `1` allowed clock skew in seconds for signed tokens (default 30, `0..=300`). |
-| `add_scope(name)` | bit / -1 | Registers a scope name and returns its bit, `0..=62`. A name registered before returns the same bit. |
-| `add_key(key, tenant, scopes)` | id / -1 | Stores the SHA-256 of a static key with its tenant and scope mask, then zeroes the key bytes in `enzy.buf`. `-1`: empty, shorter than 16 bytes, duplicate, or table full (256). |
-| `add_secret(secret)` | id / -1 | Adds an HMAC secret for signed tokens (at most 4, for rotation), keeps only the derived hash state and zeroes the bytes. `-1` below 32 bytes. |
+| `add_scope(name)` | bit / -1 | Registers a scope name of 1 to 128 bytes and returns its bit, `0..=62`. A name registered before returns the same bit. |
+| `add_key(key, tenant, scopes)` | id / -1 | Stores the SHA-256 of a static key with its tenant and scope mask, then zeroes the key bytes in `enzy.buf`. `-1`: key shorter than 16 bytes or longer than 16384, key already registered, tenant empty or longer than 128 bytes, negative scope mask, or table full (256). |
+| `add_secret(secret)` | id / -1 | Adds an HMAC secret for signed tokens (at most 4, for rotation), keeps only the derived hash state and zeroes the bytes. `-1` below 32 or above 16384 bytes, or when 4 are registered. |
 | `clear()` | 0 | Forgets the current identity. Call it first for every request. |
 | `check_api_key(credential)` | 0 / 401 | Raw key, as sent in `X-API-Key`. |
 | `check_bearer(credential)` | 0 / 401 | `Authorization` value holding a static key. |
-| `check_hmac(credential, now_s)` | 0 / 401 | `Authorization` value holding a JWT. Only `alg` HS256. Requires `exp` and `tenant_id`; honours `nbf`; reads `scope` as space-separated names. On success the token text is overwritten with its decoded payload. |
+| `check_hmac(credential, now_s)` | 0 / 401 | `Authorization` value holding a JWT. Only `alg` HS256. Requires `exp` and `tenant_id`; honours `nbf`; reads `scope` as space-separated names. Refused: a token over 4096 bytes, a `crit` header, an escaped or repeated member name, more than 32 top-level members, nesting deeper than 32. The check overwrites the token text. |
 | `authorize(required_scopes)` | 0 / 403 | Every required bit must be present. 403 when nobody is authenticated. |
-| `rate_limit(rule, limit, window_ms, now_ms)` | 0 / seconds | Sliding window for the current identity. The low 2 bits of `rule` pick the key: `1` credential, `2` tenant; the other bits are the app's rule number. A positive result is the `Retry-After` value for a 429. `limit` is `1..=1000000`, `window_ms` is `1000..=3600000`. Refuses when an argument is out of range, nobody is authenticated or every bucket is in use. |
+| `rate_limit(rule, limit, window_ms, now_ms)` | 0 / seconds | Sliding window for the current identity. The low 2 bits of `rule` pick the key: `1` credential, `2` tenant; the other bits are the app's rule number. A positive result is the `Retry-After` value for a 429. `limit` is `1..=1000000`, `window_ms` is `1000..=3600000`. Answers `1` when an argument is out of range, nobody is authenticated or every bucket is in use. |
 | `tenant()` | span / -1 | Tenant of the current identity. |
 | `scopes()` | mask | Scopes of the current identity, `0` if none. |
 | `identity()` | i64 | Stable non-reversible number for logs, `0` if none; also the key of the credential bucket in `rate_limit`. For a static key it comes from the key's hash, for a signed token from `tenant_id` and `sub`, or from the whole token when there is no `sub`. |
