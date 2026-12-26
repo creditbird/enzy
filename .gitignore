@@ -18,5 +18,6 @@ dist/
 .DS_Store
 *.swp
 
-# Python
+# Python bytecode
 __pycache__/
+*.py[cod]
