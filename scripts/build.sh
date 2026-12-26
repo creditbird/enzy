@@ -228,7 +228,7 @@ run_budget() {
     n=0
     while IFS= read -r -d '' f; do
       rc=0
-      c="$(grep -c -E '^[[:space:]]*RegionNew([[:space:]]|$)' "$f")" || rc=$?
+      c="$(grep -c -E '^[[:space:]]*((node[[:space:]]+)?[A-Za-z0-9_$.%]+[[:space:]]*=[[:space:]]*)?RegionNew([[:space:]]|$)' "$f")" || rc=$?
       if ((rc > 1)); then
         return "$rc"
       fi

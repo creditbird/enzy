@@ -33,7 +33,7 @@ Enzy is a compile-time wired web framework and offline typed SQL engine written 
 3. Run the verification suite before opening a Pull Request (CI runs the same commands):
    ```bash
    ./scripts/build.sh check       # static verification of every .rul module
-   ./scripts/build.sh budget      # <= 5 `export region` in src/wire, src/auth, src/reactor; no Rust files
+   ./scripts/build.sh budget      # <= 5 `RegionNew` in src/wire, src/auth, src/reactor; no Rust files
    ./scripts/build.sh deps        # once: pinned rul stdlib and rul-ext sources, into build/deps
    ./scripts/build.sh test-core   # every tests/**/*_test.rul, plain and --optimize
    ```
