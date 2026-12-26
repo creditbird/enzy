@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: check, budget, test-core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUL_VERSION: v1.3.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rul ${{ env.RUL_VERSION }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/rul-lang/rul/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain version
+        run: |
+          rul --version
+          rul --version | grep -q "rul ${RUL_VERSION#v}"
+
+      - name: Check
+        run: ./scripts/build.sh check
+
+      - name: Budget
+        run: ./scripts/build.sh budget
+
+      - name: Test core (plain and --optimize)
+        run: ./scripts/build.sh test-core

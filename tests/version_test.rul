@@ -1,3 +1,4 @@
+# link: src/core/version.rul
 # Differential Test Suite (`Tier 0 == Native AOT`) for `src/core/version.rul`
 # Returns 0 on pass; traps fail-closed (exit 72 divide-by-zero) on mismatch.
 

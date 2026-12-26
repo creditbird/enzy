@@ -5,3 +5,6 @@
 # Exclude auxiliary build scripts from GitHub repository language statistics
 scripts/*.sh -linguist-detectable
 scripts/**/*.sh -linguist-detectable
+
+# Python test tools under tests/ are not part of the project's language statistics
+tests/**/*.py linguist-detectable=false

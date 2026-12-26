@@ -30,11 +30,27 @@ Enzy is a compile-time wired web framework and offline typed SQL engine written 
    ```bash
    git checkout -b feat/your-change
    ```
-3. Run the verification suite before opening a Pull Request:
+3. Run the verification suite before opening a Pull Request (CI runs the same three commands):
    ```bash
-   ./scripts/build.sh check
-   ./scripts/build.sh test-core
+   ./scripts/build.sh check       # static verification of every .rul module
+   ./scripts/build.sh budget      # <= 5 `export region` in src/wire, src/auth, src/reactor; no Rust files
+   ./scripts/build.sh test-core   # every tests/**/*_test.rul, plain and --optimize
    ```
+
+### Writing a test
+
+`test-core` finds every `tests/**/*_test.rul` automatically; there is no list to update.
+
+- The **first line** of the test file must be `# link: <files>`: the files to link, relative to the repository root, separated by spaces, libraries first. The test file itself is always linked last.
+  ```
+  # link: src/core/version.rul
+  ```
+- A test passes by returning `0` and fails by trapping (for example `Div 1 0`). A test passes only if `rul run` prints `Output_i64=0 `.
+- Each test runs twice: linked normally, then linked with `rul link --optimize`. Both must pass.
+- Up to 4 tests run at the same time. A test that uses `enzy.buf` costs about 200 MB and 0.5 s, so put several cases in one file.
+- A missing `# link:` line, a link error or a wrong result fails the run. The failing test's name and log are printed.
+- Logs and build files are written under `build/` (ignored by git).
+- Python is allowed only for test tooling under `tests/`, never in `src/`.
 
 ## License
 
