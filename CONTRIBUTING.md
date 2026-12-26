@@ -16,7 +16,7 @@ Enzy is a compile-time wired web framework and offline typed SQL engine written 
 1. **100% Pure Rul (`.rul` / `.rl`)**: Do not add Rust (`.rs` / `Cargo.toml`) or other compiled language runtime dependencies to `src/`.
 2. **Strict Runtime Region Budget (`<= 5` framework regions)**: Enzy's runtime modules (`wire`, `reactor`, `auth`) must collectively consume at most `5` of Rul's `64` total program region slots so large multi-module applications keep ample headroom.
 3. **Least-Privilege Capability Isolation**: Pure protocol parsers, route matchers, JSON/SQL validators, and authentication primitives must compile under `cap 0x0` (`CAP_NONE`) with explicit `LoopBound` proofs. The pull-based `epoll` reactor carries only `CAP_NET | CAP_CLOCK | CAP_DIVERGE` without forcing `CAP_TASK` on single-threaded services.
-4. **Pull-Based Control Flow & Non-Blocking Backpressure**: Applications own the outer event loop (`next` / `respond`), avoiding cross-module callback region-contract violations (`RUL-E078`), while socket writes use non-blocking `EPOLLOUT` backpressure, reserved `/health` slots, and virtual-FD watermark throttling.
+4. **Pull-Based Control Flow & Non-Blocking Backpressure**: Applications own the outer event loop (`next_event` / `queue_response`), avoiding cross-module callback region-contract violations (`RUL-E078`), while socket writes use non-blocking `EPOLLOUT` backpressure, reserved `/health` slots, and virtual-FD watermark throttling.
 5. **Bit-Exact Differential Parity**: Every `CAP_NONE` module change must include assertions passing `Tier 0 == Native AOT` via `./scripts/build.sh test-core`.
 
 ## Local Development Workflow

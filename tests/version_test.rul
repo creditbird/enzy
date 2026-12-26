@@ -36,7 +36,7 @@ Else
 End
 
 $sl = Call enzy::default_slots()
-$ok_sl = CmpEq $sl 256
+$ok_sl = CmpEq $sl 128
 If $ok_sl
 Else
   $t3 = Div 1 0
