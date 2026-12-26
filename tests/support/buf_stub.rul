@@ -1,0 +1,12 @@
+# Test stand-in for `enzy_wire`: only creates the shared byte region.
+cap 0x0
+default fg=1 pol=simd
+export region enzy.buf 0
+export func enzy_wire::init 0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+func_region_effect func=0 slots=0..=0 pre=owned post=owned
+Func enzy_wire::init
+RegionNew u8x1 0 204472320
+End 0
+output 0
