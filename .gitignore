@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+dist/
+*.o
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Local databases & test scratch
+*.db
+*.db-wal
+*.db-shm
+
+# Environment & editor files
+.env
+.env.*
+.DS_Store
+*.swp

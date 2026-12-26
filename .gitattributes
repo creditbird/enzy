@@ -1,0 +1,7 @@
+# Rul Source (.rul) & 128-Bit Binary IR (.rl) — GitHub Linguist Configuration
+*.rul text eol=lf linguist-language=Rul
+*.rl binary diff=rul
+
+# Exclude auxiliary build scripts from GitHub repository language statistics
+scripts/*.sh -linguist-detectable
+scripts/**/*.sh -linguist-detectable

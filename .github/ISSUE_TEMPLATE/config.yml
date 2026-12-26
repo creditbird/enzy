@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Ideas (GitHub Discussions)
+    url: https://github.com/creditbird/enzy/discussions
+    about: Ask usage questions or discuss architecture proposals with the community.
+  - name: Security Vulnerability Report
+    url: https://github.com/creditbird/enzy/security/advisories/new
+    about: Report security vulnerabilities privately instead of opening a public issue.

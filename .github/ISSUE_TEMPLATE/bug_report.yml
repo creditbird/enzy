@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a verification error, HTTP/reactor stall, codegen bug, or unexpected behavior in Enzy
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Minimal .rul snippet, HTTP request, SQL query, or CLI command to reproduce the issue.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Enzy & Rul versions
+      description: Output of `rul --version` and the Enzy commit or tag.
+      placeholder: "enzy 0.1.0 / rul 1.3.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux x86_64
+        - Linux aarch64
+        - macOS Apple Silicon (arm64)
+        - Windows x86_64
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or verifier output
+      description: Redact any secrets or private data before pasting.
+      render: shell

@@ -1,0 +1,48 @@
+# Differential Test Suite (`Tier 0 == Native AOT`) for `src/core/version.rul`
+# Returns 0 on pass; traps fail-closed (exit 72 divide-by-zero) on mismatch.
+
+cap 0x0
+default fg=0 pol=l1
+
+import func enzy::version_packed 0
+import func enzy::max_framework_regions 1
+import func enzy::default_slots 2
+
+export func enzy_version_test::main 3
+
+proof 1 rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof 2 rule=func_sig target=1 lo=0 hi=0 witness=i64
+proof 3 rule=func_sig target=2 lo=0 hi=0 witness=i64
+proof 4 rule=func_sig target=3 lo=0 hi=0 witness=i64
+
+proof 5 rule=func_region_effect func=0 slot=none pre=owned post=owned
+proof 6 rule=func_region_effect func=1 slot=none pre=owned post=owned
+proof 7 rule=func_region_effect func=2 slot=none pre=owned post=owned
+proof 8 rule=func_region_effect func=3 slot=none pre=owned post=owned
+
+$fn_main = Func enzy_version_test::main
+$ver = Call enzy::version_packed()
+$ok_ver = CmpEq $ver 100
+If $ok_ver
+Else
+  $t1 = Div 1 0
+End
+
+$reg = Call enzy::max_framework_regions()
+$ok_reg = CmpEq $reg 5
+If $ok_reg
+Else
+  $t2 = Div 1 0
+End
+
+$sl = Call enzy::default_slots()
+$ok_sl = CmpEq $sl 256
+If $ok_sl
+Else
+  $t3 = Div 1 0
+End
+
+$done = ConstI64 0
+End $done
+
+output $fn_main

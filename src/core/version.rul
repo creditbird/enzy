@@ -1,0 +1,43 @@
+# Enzy Core Version & Budget Metadata (`src/core/version.rul`)
+# Pure compute (`cap 0x0`), zero regions, static O(N) verified.
+
+cap 0x0
+default fg=0 pol=l1
+
+const ENZY_VER_MAJOR = 0
+const ENZY_VER_MINOR = 1
+const ENZY_VER_PATCH = 0
+const ENZY_MAX_FRAMEWORK_REGIONS = 5
+const ENZY_DEFAULT_SLOTS = 256
+
+export func enzy::version_packed 0
+export func enzy::max_framework_regions 1
+export func enzy::default_slots 2
+
+proof 1 rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof 2 rule=func_sig target=1 lo=0 hi=0 witness=i64
+proof 3 rule=func_sig target=2 lo=0 hi=0 witness=i64
+
+proof 4 rule=func_region_effect func=0 slot=none pre=owned post=owned
+proof 5 rule=func_region_effect func=1 slot=none pre=owned post=owned
+proof 6 rule=func_region_effect func=2 slot=none pre=owned post=owned
+
+# func 0: packed semantic version (major * 10000 + minor * 100 + patch = 100 for 0.1.0)
+$fn_ver = Func enzy::version_packed
+$maj = Mul ENZY_VER_MAJOR 10000
+$min = Mul ENZY_VER_MINOR 100
+$t0 = Add $maj $min
+$v = Add $t0 ENZY_VER_PATCH
+End $v
+
+# func 1: hard runtime region budget ceiling (<= 5 / 64 regions)
+Func enzy::max_framework_regions
+$r = ConstI64 ENZY_MAX_FRAMEWORK_REGIONS
+End $r
+
+# func 2: default pull-reactor connection slab slots (256)
+Func enzy::default_slots
+$s = ConstI64 ENZY_DEFAULT_SLOTS
+End $s
+
+output $fn_ver
