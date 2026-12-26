@@ -1,0 +1,655 @@
+#!/usr/bin/env python3
+"""Functional tests of enzy_reactor on real sockets (standard library only).
+
+Usage: run.py --binary <gate_app> [name ...]
+
+The binary is tests/support/gate_app.rul linked with the three runtime modules.
+Each test starts its own server on a free port and stops only that process.
+Exit status is 0 when every test passes.
+"""
+
+import argparse
+import json
+import random
+import select
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+KEY = "gate-app-test-key-0001"
+MAX_BODY = 507904
+BIG = bytes(97 + i % 26 for i in range(26)) * (1000000 // 26 + 1)
+BIG = BIG[:1000000]
+BINARY = None
+
+
+def check(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Server:
+    def __init__(self, *options):
+        self.port = free_port()
+        self.log = tempfile.TemporaryFile()
+        self.clients = []
+        self.proc = subprocess.Popen(
+            [BINARY, str(self.port), *options],
+            stdout=subprocess.DEVNULL,
+            stderr=self.log,
+        )
+        deadline = time.time() + 3
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", self.port), 0.2).close()
+                return
+            except OSError:
+                check(self.proc.poll() is None, "server exited at start")
+                check(time.time() < deadline, "server does not listen")
+                time.sleep(0.02)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, tb):
+        alive = self.proc.poll() is None
+        for c in self.clients:
+            c.close()
+        self.proc.kill()
+        self.proc.wait()
+        self.log.close()
+        if kind is None:
+            check(alive, "server exited during the test")
+
+    def client(self, rcvbuf=None):
+        c = Client(self.port, rcvbuf)
+        self.clients.append(c)
+        return c
+
+    def stderr(self):
+        self.log.seek(0)
+        return self.log.read()
+
+    def stat(self):
+        c = Client(self.port)
+        try:
+            status, _, body = c.request("GET", "/stat")
+        finally:
+            c.close()
+        check(status == 200, "stat status %d" % status)
+        return {int(k): v for k, v in json.loads(body).items()}
+
+
+def request_bytes(method, path, headers=(), body=b"", version="1.1", length=True):
+    lines = ["%s %s HTTP/%s" % (method, path, version), "Host: test"]
+    lines += ["%s: %s" % h for h in headers]
+    if length and (body or method == "POST"):
+        lines.append("Content-Length: %d" % len(body))
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + body
+
+
+class Client:
+    def __init__(self, port, rcvbuf=None):
+        self.sock = socket.socket()
+        if rcvbuf:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
+        self.sock.settimeout(10)
+        self.sock.connect(("127.0.0.1", port))
+        self.buf = bytearray()
+
+    def close(self):
+        self.sock.close()
+
+    def reset(self):
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        self.sock.close()
+
+    def send(self, data):
+        self.sock.sendall(data)
+
+    def more(self):
+        data = self.sock.recv(262144)
+        self.buf += data
+        return len(data)
+
+    def response(self, head=False):
+        while True:
+            end = self.buf.find(b"\r\n\r\n")
+            if end >= 0:
+                break
+            check(self.more() > 0, "closed inside the headers: %r" % bytes(self.buf[:200]))
+        lines = bytes(self.buf[:end]).decode("latin-1").split("\r\n")
+        status = int(lines[0].split()[1])
+        headers = {}
+        for line in lines[1:]:
+            name, _, value = line.partition(":")
+            headers[name.lower()] = value.strip()
+        n = 0 if head or status < 200 else int(headers.get("content-length", "0"))
+        total = end + 4 + n
+        while len(self.buf) < total:
+            check(self.more() > 0, "closed inside the body: %d of %d" % (len(self.buf), total))
+        body = bytes(self.buf[end + 4 : total])
+        del self.buf[:total]
+        return status, headers, body
+
+    def request(self, method, path, headers=(), body=b""):
+        self.send(request_bytes(method, path, headers, body))
+        return self.response(head=method == "HEAD")
+
+    def quiet(self, seconds):
+        """Nothing arrives and the connection stays open for this long."""
+        if self.buf:
+            return False
+        return not select.select([self.sock], [], [], seconds)[0]
+
+    def eof(self, seconds=5):
+        """The server closes without sending anything else."""
+        check(not self.buf, "unread bytes before close: %r" % bytes(self.buf[:100]))
+        self.sock.settimeout(seconds)
+        try:
+            data = self.sock.recv(65536)
+        except ConnectionResetError:
+            return
+        check(data == b"", "expected a close, got %r" % data[:100])
+
+
+def expect(response, status, body=None):
+    got, headers, data = response
+    check(got == status, "status %d, expected %d: %r" % (got, status, data[:200]))
+    if body is not None:
+        check(data == body, "body %r, expected %r" % (data[:100], body[:100]))
+    return headers
+
+
+def pieces(client, data, low, high, pause=0.0):
+    at = 0
+    while at < len(data):
+        n = random.randint(low, high)
+        client.send(data[at : at + n])
+        at += n
+        if pause:
+            time.sleep(pause)
+
+
+def chunked(body, low, high):
+    out = bytearray()
+    at = 0
+    while at < len(body):
+        n = random.randint(low, high)
+        part = body[at : at + n]
+        out += b"%x\r\n" % len(part) + part + b"\r\n"
+        at += len(part)
+    return bytes(out) + b"0\r\n\r\n"
+
+
+# 1
+def test_keepalive_and_pipelining():
+    with Server() as srv:
+        c = srv.client()
+        for i in range(200):
+            expect(c.request("GET", "/num/%d" % i), 200, b'{"n":%d}' % i)
+        c.send(b"".join(request_bytes("GET", "/num/%d" % i) for i in range(1000)))
+        for i in range(1000):
+            expect(c.response(), 200, b'{"n":%d}' % i)
+        expect(c.request("GET", "/nope"), 404)
+        check(srv.stat()[2] >= 2, "accepted count")
+
+
+# 2
+def test_echo():
+    with Server() as srv:
+        c = srv.client()
+        for size in (0, 1, 5000, 65537, MAX_BODY):
+            body = random.randbytes(size)
+            pieces(c, request_bytes("POST", "/echo", body=body), 1000, 40000, 0.001)
+            expect(c.response(), 200, body)
+        for size, low, high in ((1, 1, 1), (30000, 1, 500), (MAX_BODY, 2000, 16000)):
+            body = random.randbytes(size)
+            head = request_bytes("POST", "/echo", [("Transfer-Encoding", "chunked")], length=False)
+            pieces(c, head + chunked(body, low, high), 1000, 40000, 0.001)
+            expect(c.response(), 200, body)
+        small = request_bytes("POST", "/echo", [("Transfer-Encoding", "chunked")], length=False)
+        for byte in small + chunked(b"split anywhere", 1, 4):
+            c.send(bytes([byte]))
+            time.sleep(0.001)
+        expect(c.response(), 200, b"split anywhere")
+        # Partial requests that reach the end of the buffer are moved to its start.
+        bodies = [random.randbytes(200000) for _ in range(6)]
+        data = b"".join(request_bytes("POST", "/echo", body=b) for b in bodies)
+        sender = data
+        c.sock.setblocking(False)
+        got = []
+        while len(got) < len(bodies):
+            r, w, _ = select.select([c.sock], [c.sock] if sender else [], [], 10)
+            check(r or w, "pipelined echo stalled")
+            if w:
+                sender = sender[c.sock.send(sender[:65536]) :]
+            if r:
+                check(c.more() > 0, "closed during pipelined echo")
+            while True:
+                end = c.buf.find(b"\r\n\r\n")
+                if end < 0 or len(c.buf) < end + 4 + 200000:
+                    break
+                got.append(c.response())
+        c.sock.settimeout(10)
+        for response, body in zip(got, bodies):
+            expect(response, 200, body)
+
+        head = request_bytes("POST", "/echo", [("Expect", "100-continue"), ("Content-Length", "4")], length=False)
+        c.send(head)
+        expect(c.response(), 100)
+        c.send(b"ping")
+        expect(c.response(), 200, b"ping")
+
+        one = srv.client()
+        one.send(request_bytes("GET", "/plain", version="1.0"))
+        expect(one.response(), 200, b'{"ok":true}')
+        one.eof()
+        closing = srv.client()
+        headers = expect(closing.request("GET", "/plain", [("Connection", "close")]), 200)
+        check(headers.get("connection") == "close", "no Connection: close")
+        closing.eof()
+        large = srv.client()
+        large.send(request_bytes("POST", "/echo", [("Content-Length", str(MAX_BODY + 1))], length=False))
+        expect(large.response(), 413)
+
+
+# 3
+def test_defer_and_resume():
+    with Server() as srv:
+        a, b, ctl = srv.client(), srv.client(), srv.client()
+        a.send(request_bytes("GET", "/hold"))
+        b.send(request_bytes("GET", "/hold"))
+        check(a.quiet(0.2), "held request was answered")
+        check(srv.stat()[7] == 2, "deferred count")
+        expect(ctl.request("GET", "/ready?release=1"), 200, b'{"released":2}')
+        expect(a.response(), 200, b'{"held":true}')
+        expect(b.response(), 200, b'{"held":true}')
+        check(srv.stat()[7] == 0, "deferred count after release")
+        expect(a.request("GET", "/plain"), 200)
+
+        gone, stays = srv.client(), srv.client()
+        gone.send(request_bytes("GET", "/hold"))
+        stays.send(request_bytes("GET", "/hold"))
+        check(stays.quiet(0.2), "held request was answered")
+        gone.reset()
+        time.sleep(0.2)
+        check(srv.stat()[7] == 2, "slot given back before resume")
+        check(b"resume=0" not in srv.stderr(), "resume ran early")
+        expect(ctl.request("GET", "/ready?release=1"), 200, b'{"released":2}')
+        expect(stays.response(), 200, b'{"held":true}')
+        check(srv.stderr().count(b"resume=0") == 1, "resume of a gone client: %r" % srv.stderr())
+        check(srv.stat()[7] == 0, "deferred count at the end")
+
+
+# 4
+def test_forgotten_request():
+    with Server() as srv:
+        c = srv.client()
+        expect(c.request("GET", "/forget"), 500)
+        expect(c.request("GET", "/plain"), 200, b'{"ok":true}')
+
+
+def answered_while_sending(client, head, status):
+    """The whole error response arrives although the client keeps sending."""
+    client.send(head)
+    client.sock.setblocking(False)
+    block = b"x" * 65536
+    left = 6 * 1024 * 1024
+    got = bytearray()
+    end = time.time() + 5
+    closed = False
+    while not closed and time.time() < end:
+        r, w, _ = select.select([client.sock], [client.sock] if left > 0 else [], [], 1)
+        if r:
+            data = client.sock.recv(65536)
+            closed = not data
+            got += data
+            if got.endswith(b"}}"):
+                break
+        if w:
+            try:
+                left -= client.sock.send(block)
+            except (BrokenPipeError, ConnectionResetError):
+                left = 0
+    client.sock.settimeout(10)
+    client.buf = got
+    expect(client.response(), status)
+
+
+# 5
+def test_errors_reach_a_sending_client():
+    with Server() as srv:
+        answered_while_sending(srv.client(), b"nonsense\r\n\r\n", 400)
+        head = request_bytes("POST", "/echo", [("Content-Length", "100000000")], length=False)
+        answered_while_sending(srv.client(), head, 413)
+        answered_while_sending(srv.client(), b"GET / HTTP/1.1\r\nHost: a\r\nX-Long: " + b"a" * 20000, 431)
+        expect(srv.client().request("GET", "/plain"), 200)
+
+
+# 6
+def test_deadlines():
+    with Server("1=700", "2=1200", "3=1500", "4=1500") as srv:
+        slow_head, slow_body, idle = srv.client(), srv.client(), srv.client()
+        start = time.time()
+        slow_head.send(b"GET /plain HTTP/1.1\r\nHost")
+        slow_body.send(request_bytes("POST", "/echo", [("Content-Length", "10")], length=False) + b"abc")
+        expect(idle.request("GET", "/plain"), 200)
+        expect(slow_head.response(), 408)
+        took = time.time() - start
+        check(0.6 < took < 1.5, "header deadline after %.2f s" % took)
+        slow_head.eof()
+        expect(slow_body.response(), 408)
+        took = time.time() - start
+        check(1.1 < took < 2.0, "body deadline after %.2f s" % took)
+        idle.eof()
+        took = time.time() - start
+        check(1.4 < took < 2.5, "idle close after %.2f s" % took)
+
+        deaf = srv.client(rcvbuf=4096)
+        deaf.send(request_bytes("GET", "/big") * 16)
+        time.sleep(3.5)
+        total = 0
+        try:
+            while True:
+                n = deaf.sock.recv(262144)
+                if not n:
+                    break
+                total += len(n)
+        except ConnectionResetError:
+            pass
+        check(total < 16 * 1000000, "a client that does not read was not closed")
+        check(srv.stat()[1] == 1, "connections left open")
+
+
+# 7
+def test_big_and_half_close():
+    with Server() as srv:
+        c = srv.client(rcvbuf=8192)
+        c.send(request_bytes("GET", "/big") * 3)
+        for _ in range(3):
+            while b"\r\n\r\n" not in c.buf or len(c.buf) < c.buf.find(b"\r\n\r\n") + 4 + 1000000:
+                data = c.sock.recv(32768)
+                check(data, "closed inside /big")
+                c.buf += data
+                time.sleep(0.001)
+            expect(c.response(), 200, BIG)
+        half = srv.client()
+        half.send(request_bytes("GET", "/big"))
+        half.sock.shutdown(socket.SHUT_WR)
+        expect(half.response(), 200, BIG)
+        half.eof()
+        several = srv.client()
+        several.send(b"".join(request_bytes("GET", "/num/%d" % i) for i in range(40)))
+        several.sock.shutdown(socket.SHUT_WR)
+        for i in range(40):
+            expect(several.response(), 200, b'{"n":%d}' % i)
+        several.eof()
+
+
+def hold(srv, n):
+    held = []
+    for _ in range(n):
+        c = srv.client()
+        c.send(request_bytes("GET", "/hold"))
+        held.append(c)
+    # /stat is an ordinary request: with every general slot taken it is refused.
+    if n < 125:
+        wait_stat(srv, 7, n)
+    else:
+        time.sleep(0.3)
+    return held
+
+
+def wait_stat(srv, key, value):
+    end = time.time() + 3
+    while True:
+        got = srv.stat()[key]
+        if got == value:
+            return
+        check(time.time() < end, "stat %d is %d, expected %d" % (key, got, value))
+        time.sleep(0.02)
+
+
+def refused(client):
+    headers = expect(client.response(), 503)
+    check(headers.get("retry-after") == "1", "503 without Retry-After: 1")
+    check(headers.get("connection") == "close", "503 without Connection: close")
+    client.eof()
+
+
+def release(srv, held):
+    c = srv.client()
+    expect(c.request("GET", "/ready?release=1"), 200, b'{"released":%d}' % len(held))
+    for h in held:
+        expect(h.response(), 200, b'{"held":true}')
+
+
+# 8 and 9
+def test_full_slots():
+    with Server() as srv:
+        held = hold(srv, 126)
+        for method, path in (("GET", "/health"), ("HEAD", "/health"), ("GET", "/ready?x=1"), ("HEAD", "/ready")):
+            c = srv.client()
+            expect(c.request(method, path), 200)
+            expect(c.request("GET", "/health"), 200)
+        for path in ("/plain", "/hold", "/healthz"):
+            c = srv.client()
+            c.send(request_bytes("GET", path))
+            refused(c)
+        post = srv.client()
+        post.send(request_bytes("POST", "/health", body=b"x"))
+        refused(post)
+
+        # A request that may still become a health check waits 250 ms.
+        late = srv.client()
+        late.send(b"GET /hea")
+        time.sleep(0.05)
+        late.send(b"lth HTTP/1.1\r\nHost: a\r\n\r\n")
+        expect(late.response(), 200, b"ok")
+        never = srv.client()
+        start = time.time()
+        never.send(b"HEAD /ready")
+        refused_after = expect(never.response(), 503)
+        took = time.time() - start
+        check(refused_after.get("retry-after") == "1" and 0.2 < took < 0.6, "waited %.2f s" % took)
+        other = srv.client()
+        other.send(b"POST /ec")
+        refused(other)
+
+        # Both reserved slots hold a waiting request: the older one gives way.
+        first, second = srv.client(), srv.client()
+        first.send(b"GET /he")
+        time.sleep(0.02)
+        second.send(b"GET /he")
+        time.sleep(0.02)
+        expect(srv.client().request("GET", "/health"), 200)
+        refused(first)
+        refused(second)  # it never completes, so it is refused after 250 ms
+        release(srv, held)
+        expect(srv.client().request("GET", "/plain"), 200)
+        stat = srv.stat()
+        check(stat[3] == 8 and stat[5] == 0, "stat %r" % stat)
+
+
+def test_full_slots_evicts_partial_requests():
+    with Server() as srv:
+        held = hold(srv, 125)
+        partial = srv.client()
+        partial.send(b"POST /echo HTTP/1.1\r\nHo")
+        time.sleep(0.05)
+        young = srv.client()
+        young.send(b"POST /ec")
+        refused(young)
+        check(partial.quiet(0.05), "a young partial request was evicted")
+        # A complete request replaces it at any age.
+        expect(srv.client().request("GET", "/plain"), 200)
+        expect(partial.response(), 408)
+        partial.eof()
+
+        old = srv.client()
+        old.send(b"POST /echo HTTP/1.1\r\nHo")
+        time.sleep(1.15)
+        newer = srv.client()
+        newer.send(b"POST /ec")
+        expect(old.response(), 408)
+        check(newer.quiet(0.1), "the newer partial request was not admitted")
+        release(srv, held)
+        stat = srv.stat()
+        check(stat[3] == 1 and stat[5] == 2, "stat %r" % stat)
+
+
+def test_full_slots_evicts_stalled_responses():
+    with Server() as srv:
+        deaf = srv.client(rcvbuf=4096)
+        deaf.send(request_bytes("GET", "/big") * 16)
+        time.sleep(0.5)
+        held = hold(srv, 125)
+        c = srv.client()
+        c.send(request_bytes("GET", "/plain"))
+        refused(c)
+        time.sleep(5.2)
+        expect(srv.client().request("GET", "/plain"), 200)
+        release(srv, held)
+        stat = srv.stat()
+        check(stat[3] == 1 and stat[5] == 1, "stat %r" % stat)
+        total = 0
+        try:
+            while True:
+                data = deaf.sock.recv(262144)
+                if not data:
+                    break
+                total += len(data)
+        except ConnectionResetError:
+            pass
+        check(total < 16 * 1000000, "stalled connection was not closed")
+
+
+def stall_health(srv):
+    """A health connection whose responses fill the socket."""
+    c = srv.client(rcvbuf=4096)
+    data = request_bytes("GET", "/health") * 2000
+    c.sock.setblocking(False)
+    end = time.time() + 1.5
+    while time.time() < end:
+        if not select.select([], [c.sock], [], 0.1)[1]:
+            continue
+        c.sock.send(data)
+    return c
+
+
+def test_no_slot_at_all():
+    with Server() as srv:
+        held = hold(srv, 126)
+        stuck = [stall_health(srv), stall_health(srv)]
+        c = srv.client()
+        c.send(request_bytes("GET", "/health"))
+        refused(c)
+        for s in stuck:
+            s.close()
+        time.sleep(0.2)
+        expect(srv.client().request("GET", "/health"), 200)
+        release(srv, held)
+
+
+def test_connection_table_full():
+    with Server() as srv:
+        idle = [srv.client() for _ in range(448)]
+        for c in idle:
+            expect(c.request("GET", "/health"), 200)
+        time.sleep(0.15)
+        extra = srv.client()
+        expect(extra.request("GET", "/plain"), 200)
+        closed = select.select([c.sock for c in idle], [], [], 0.5)[0]
+        check(len(closed) == 1, "%d connections closed" % len(closed))
+        index = [c.sock for c in idle].index(closed[0])
+        check(index < 8, "evicted connection %d, not one of the longest idle" % index)
+        idle[index].eof()
+        expect(idle[-1].request("GET", "/stat"), 200)
+        stat = json.loads(idle[-1].request("GET", "/stat")[2])
+        check(stat["1"] == 448 and stat["4"] == 1, "stat %r" % stat)
+
+
+def test_out_of_descriptors():
+    with Server() as srv:
+        ctl = srv.client()
+        status, _, body = ctl.request("POST", "/fds?n=2000")
+        check(status == 200 and json.loads(body)["open"] > 900, "fds %r" % body)
+        waiting = [srv.client() for _ in range(20)]
+        for c in waiting:
+            c.send(request_bytes("GET", "/plain"))
+        end = time.time() + 1
+        while time.time() < end:
+            expect(ctl.request("GET", "/health"), 200)
+            time.sleep(0.02)
+        stat = json.loads(ctl.request("GET", "/stat")[2])
+        check(stat["6"] >= 1 and stat["1"] == 1, "stat %r" % stat)
+        check(all(c.quiet(0) for c in waiting), "answered without a descriptor")
+        expect(ctl.request("POST", "/fds?n=0"), 200, b'{"open":0}')
+        start = time.time()
+        for c in waiting:
+            expect(c.response(), 200, b'{"ok":true}')
+        check(time.time() - start < 1, "listener reopened too late")
+
+
+# 10
+def test_port_in_use():
+    with Server() as srv:
+        second = subprocess.run([BINARY, str(srv.port)], capture_output=True, timeout=5)
+        check(second.returncode == 1, "exit status %d" % second.returncode)
+        expect(srv.client().request("GET", "/plain"), 200)
+
+
+# 11
+def test_auth_and_rate_limit():
+    with Server() as srv:
+        c = srv.client()
+        expect(c.request("GET", "/private"), 401)
+        expect(c.request("GET", "/private", [("X-API-Key", "wrong-key-000000000000")]), 401)
+        expect(c.request("GET", "/private", [("X-API-Key", KEY), ("X-API-Key", KEY)]), 401)
+        expect(c.request("GET", "/private", [("X-API-Key", KEY)]), 200, b'{"tenant":"acme"}')
+        for _ in range(5):
+            expect(c.request("GET", "/limited", [("X-API-Key", KEY)]), 200, b'{"ok":true}')
+        for _ in range(2):
+            headers = expect(c.request("GET", "/limited", [("X-API-Key", KEY)]), 429)
+            check(1 <= int(headers["retry-after"]) <= 120, "Retry-After %r" % headers["retry-after"])
+        expect(c.request("GET", "/limited"), 401)
+
+
+def main():
+    global BINARY
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", required=True)
+    parser.add_argument("names", nargs="*")
+    args = parser.parse_args()
+    BINARY = args.binary
+    random.seed(1)
+    tests = [(n[5:], f) for n, f in globals().items() if n.startswith("test_")]
+    failed = 0
+    for name, run in tests:
+        if args.names and name not in args.names:
+            continue
+        start = time.time()
+        try:
+            run()
+            print("ok   %-36s %.1f s" % (name, time.time() - start), flush=True)
+        except Exception:
+            failed += 1
+            print("FAIL %s" % name, flush=True)
+            traceback.print_exc()
+    print("%d failed" % failed)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
