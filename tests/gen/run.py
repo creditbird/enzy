@@ -305,10 +305,48 @@ End 0
         "duplicate route": (twice, "route"),
         "bad rate": (good.replace('"none"', '"api_key" rate_limit="5/d"'), "rate"),
         "no hook": (good.replace('"none"', '"api_key" idempotent=true'), "idempotency"),
+        # Group 1: cap parser errors
+        "cap trailing pipe": (good.replace("cap 0x0", "cap NET|"), "empty capability"),
+        "cap leading pipe": (good.replace("cap 0x0", "cap |NET"), "empty capability"),
+        "cap double pipe": (good.replace("cap 0x0", "cap NET||CLOCK"), "empty capability"),
+        "cap negative": (good.replace("cap 0x0", "cap -1"), "unsupported capability"),
+        "cap high bit": (good.replace("cap 0x0", "cap 0x800"), "unsupported capability"),
+        "cap overflow": (good.replace("cap 0x0", "cap 0x10000000000000001"), "unsupported capability"),
+        "cap prefix num": (good.replace("cap 0x0", "cap CAP_0x40"), "unsupported capability"),
+        "cap unknown": (good.replace("cap 0x0", "cap BOGUS"), "unsupported capability"),
+        # Group 4: @auth security errors
+        "dup scheme": (good.replace('scheme="none"', 'scheme="none" scheme="api_key"'), "duplicate @auth attribute"),
+        "dup scope": (good.replace('scheme="none"', 'scheme="api_key" scope="a" scope="b"'), "duplicate @auth attribute"),
+        "dup rate_limit": (good.replace('scheme="none"', 'scheme="api_key" rate_limit="5/m" rate_limit="10/m"'), "duplicate @auth attribute"),
+        "dup idempotent": (good.replace('scheme="none"', 'scheme="api_key" idempotent=false idempotent=true'), "duplicate @auth attribute"),
+        "dup audit": (good.replace('scheme="none"', 'scheme="api_key" audit=false audit=true'), "duplicate @auth attribute"),
+        "unclosed quote scope": (good.replace('scheme="none"', 'scheme="api_key" scope="a b'), "unclosed quote"),
+        "unclosed quote scheme": (good.replace('scheme="none"', 'scheme="api_key'), "unclosed quote"),
+        "empty scope": (good.replace('scheme="none"', 'scheme="api_key" scope=""'), "empty scope"),
+        "blank scope": (good.replace('scheme="none"', 'scheme="api_key" scope="   "'), "empty scope"),
+        "comma scope": (good.replace('scheme="none"', 'scheme="api_key" scope="a,b"'), "invalid character in scope"),
+        "backslash scope": (good.replace('scheme="none"', 'scheme="api_key" scope="a\\b"'), "invalid character in scope"),
+        "ctrl scope": (good.replace('scheme="none"', 'scheme="api_key" scope="a\x01b"'), "invalid character in scope"),
+        "hex overflow rate": (good.replace('scheme="none"', 'scheme="api_key" rate_limit="0x10000000000000001/h"'), "rate_limit"),
+        "hex rate": (good.replace('scheme="none"', 'scheme="api_key" rate_limit="0x10/m"'), "rate_limit"),
+        "neg rate": (good.replace('scheme="none"', 'scheme="api_key" rate_limit="-5/m"'), "rate_limit"),
+        "huge dec rate": (good.replace('scheme="none"', 'scheme="api_key" rate_limit="9999999999999999999999/h"'), "rate_limit"),
+        "over max rate": (good.replace('scheme="none"', 'scheme="api_key" rate_limit="1000001/h"'), "rate_limit"),
+        # Group 5: @route, unknown annotations, BOM
+        "dup param": (good.replace("/a", "/a/:id/b/:id"), "duplicate route parameter"),
+        "digit param": (good.replace("/a", "/:1x"), "bad parameter name"),
+        "brace open": (good.replace("/a", "/a/{id}"), "character not allowed"),
+        "brace close": (good.replace("/a", "/a/x}y"), "character not allowed"),
+        "star segment": (good.replace("/a", "/a/*"), "character not allowed"),
+        "unknown hook typo": (good.replace("# @route", "# @initt\n# @route"), "unknown annotation"),
+        "unknown auth typo": (good.replace("# @auth", "# @auht"), "unknown annotation"),
+        "unsupported schema": (good.replace("# @route", "# @schema Order\n# @route"), "@schema is not supported"),
+        "unsupported body": (good.replace("# @route", "# @body Order\n# @route"), "@body is not supported"),
+        "utf8 bom": ("\ufeff" + good, "UTF-8 BOM"),
     }
     for name, (text, word) in cases.items():
         path = work / "m.rul"
-        path.write_text(text)
+        path.write_bytes(text.encode("utf-8"))
         out = work / "err"
         out.mkdir(exist_ok=True)
         done = subprocess.run([str(ENZY), "gen", "--out", str(out), str(path)], capture_output=True, text=True)
@@ -316,11 +354,209 @@ End 0
         head, _, rest = done.stderr.partition(": ")
         file, _, line = head.rpartition(":")
         check(file == str(path) and line.isdigit(), f"{name}: not file:line: message: {done.stderr!r}")
+        if name == "utf8 bom":
+            check(line == "1", f"{name}: expected line 1, got {done.stderr!r}")
         check(word in rest, f"{name}: {done.stderr!r}")
         check(not list(out.iterdir()), f"{name}: a file was written")
     done = subprocess.run([str(ENZY), "gen", "--nope"], capture_output=True, text=True)
     check(done.returncode == 2, f"usage: exit {done.returncode}")
     return len(cases) + 1
+
+
+def generator_regressions(work):
+    """Regressions for capabilities, 1 MiB files, limits, multi-file checks, and CLI flags."""
+    good = '''cap 0x0
+export region enzy.buf 0
+export func m::h 0
+proof 1 rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+func_region_effect func=0 slot=0 pre=owned post=owned
+# contact dev@example.com
+# dev@example.com
+# @route GET /a
+# @auth scheme="none"
+Func m::h
+local %ctx = 0
+Return 0
+End 0
+'''
+    count = 0
+
+    # Group 1: valid Rul 1.3.3 capabilities (all 11 flags, case-insensitive, CAP_ prefix, NONE, hex)
+    cap_cases = [
+        ("cap NET|CLOCK|DIVERGE|FFI", "cap 1224"),
+        ("cap 0x4C8", "cap 1224"),
+        ("cap NET_RING|STORAGE_DMA|GPU_DISPATCH|DIVERGE|FS_READ|FS_WRITE|NET|CLOCK|STDIO|TASK|FFI", "cap 2047"),
+        ("cap cap_none|net_ring|storage_dma|gpu_dispatch|cap_task|cap_ffi", "cap 1743"),
+        ("cap CAP_NONE", "cap 200"),
+    ]
+    for idx, (cap_line, want_cap) in enumerate(cap_cases):
+        p = work / f"cap_{idx}.rul"
+        p.write_text(good.replace("cap 0x0", cap_line))
+        out = work / f"cap_out_{idx}"
+        out.mkdir()
+        done = run(str(ENZY), "gen", "--out", str(out), str(p))
+        gen_text = (out / "enzy_entry.gen.rul").read_text()
+        check(f"\n{want_cap}\n" in gen_text, f"{cap_line}: want {want_cap}, got header {gen_text[:200]!r}")
+        count += 1
+
+    # Group 2: valid <= 1 MiB files must never hit Loop proof=1 trap (exit 70)
+    # 2a: 1,048,575 bytes with one huge comment line
+    p_long = work / "long_comment.rul"
+    pad_len = 1048575 - len(good.encode()) - 3  # "# " + pad + "\n"
+    p_long.write_text("# " + ("a" * pad_len) + "\n" + good)
+    check(p_long.stat().st_size == 1048575, f"unexpected size {p_long.stat().st_size}")
+    out_long = work / "out_long"
+    out_long.mkdir()
+    done = subprocess.run([str(ENZY), "gen", "--out", str(out_long), str(p_long)], capture_output=True, text=True)
+    check(done.returncode == 0, f"1 MiB comment line: exit {done.returncode} {done.stderr}")
+    count += 1
+
+    # 2b: 1,048,576 bytes filled with blank lines ('\n')
+    p_nl = work / "many_newlines.rul"
+    nl_pad = 1048576 - len(good.encode())
+    p_nl.write_text(("\n" * nl_pad) + good)
+    check(p_nl.stat().st_size == 1048576, f"unexpected size {p_nl.stat().st_size}")
+    out_nl = work / "out_nl"
+    out_nl.mkdir()
+    done = subprocess.run([str(ENZY), "gen", "--out", str(out_nl), str(p_nl)], capture_output=True, text=True)
+    check(done.returncode == 0, f"1 MiB blank lines: exit {done.returncode} {done.stderr}")
+    count += 1
+
+    # Group 3: single file > 1 MiB vs total input too large vs LIMIT_OUT vs >64 files
+    # 3a: single file > 1 MiB
+    p_over = work / "over_1mib.rul"
+    p_over.write_bytes(b"\n" * (1048576 - len(good.encode()) + 1) + good.encode())
+    out_over = work / "out_over"
+    out_over.mkdir()
+    done = subprocess.run([str(ENZY), "gen", "--out", str(out_over), str(p_over)], capture_output=True, text=True)
+    check(done.returncode == 1 and "file too large" in done.stderr and "total" not in done.stderr,
+          f"over 1 MiB: exit {done.returncode} {done.stderr!r}")
+    count += 1
+
+    # 3b: total input approaching 16 MiB (15 x 1 MiB + 900 KiB ~= 16.64 MiB) must exit 1 cleanly, never trap
+    filler = b"# " + (b"x" * (1048576 - 3)) + b"\n"
+    f_1mib = work / "filler_1m.rul"
+    f_1mib.write_bytes(filler)
+    f_900k = work / "filler_900k.rul"
+    f_900k.write_bytes(b"# " + (b"y" * (900 * 1024 - 3)) + b"\n")
+    out_tot = work / "out_tot"
+    out_tot.mkdir()
+    args_tot = [str(ENZY), "gen", "--out", str(out_tot), str(p_nl)] + [str(f_1mib)] * 14 + [str(f_900k)]
+    done = subprocess.run(args_tot, capture_output=True, text=True)
+    check(done.returncode == 1 and "total input too large" in done.stderr,
+          f"total input ~16.64 MiB: exit {done.returncode} {done.stderr!r}")
+    count += 1
+
+    # 3c: output exceeding 4 MiB must print an error message to stderr (not exit silently)
+    lines = ["cap 0x0"]
+    for r in range(58):
+        lines.append(f"export region r.x{r} {r}")
+    for f in range(256):
+        lines.append(f"export func m::f{f} {f}")
+    for r in range(58):
+        lines.append(f"proof auto rule=region_decl target={r} lo=0 hi=64 witness=i64:plain")
+    for f in range(256):
+        lines.append(f"proof auto rule=func_sig target={f} lo=1 hi=i64 witness=i64")
+    for f in range(256):
+        lines.append(f"func_region_effect func={f} slots=0..=57 pre=owned post=owned")
+    seg_base = "/".join(f"s{i}" for i in range(15))
+    pad = "a" * 500
+    for f in range(256):
+        lines.append(f"# @route GET /{seg_base}/{pad}_{f}")
+        lines.append('# @auth scheme="hmac" scope="s1" rate_limit="10/m"')
+        lines.append(f"Func m::f{f}")
+        lines.append("local %ctx = 0")
+        lines.append("Return 0")
+        lines.append("End 0")
+    p_bigout = work / "big_out.rul"
+    p_bigout.write_text("\n".join(lines) + "\n")
+    out_big = work / "out_big"
+    out_big.mkdir()
+    done = subprocess.run([str(ENZY), "gen", "--out", str(out_big), str(p_bigout)], capture_output=True, text=True)
+    check(done.returncode == 1 and "4 MiB" in done.stderr and not list(out_big.iterdir()),
+          f"LIMIT_OUT: exit {done.returncode} {done.stderr!r}")
+    count += 1
+
+    # 3d: > 64 input files must exit 1 with a clear message (not usage exit 2)
+    p_one = work / "one.rul"
+    p_one.write_text(good)
+    done = subprocess.run([str(ENZY), "gen"] + [str(p_one)] * 65, capture_output=True, text=True)
+    check(done.returncode == 1 and "too many input files (max 64)" in done.stderr,
+          f">64 files: exit {done.returncode} {done.stderr!r}")
+    count += 1
+
+    # Group 5: duplicate handler/hook function name across multiple files
+    p_a = work / "dup_a.rul"
+    p_b = work / "dup_b.rul"
+    p_a.write_text(good)
+    p_b.write_text(good.replace("/a", "/b"))
+    out_dup = work / "out_dup"
+    out_dup.mkdir()
+    done = subprocess.run([str(ENZY), "gen", "--out", str(out_dup), str(p_a), str(p_b)], capture_output=True, text=True)
+    check(done.returncode == 1 and "duplicate function name" in done.stderr and str(p_b) in done.stderr,
+          f"dup func across files: exit {done.returncode} {done.stderr!r}")
+    count += 1
+
+    # Group 6: CLI --listen and --out validation
+    bad_cli = [
+        ["--listen", "0x7f.0.0.1:80", str(p_one)],
+        ["--listen", "010.0.0.1:80", str(p_one)],
+        ["--listen", "127.0.0.1:080", str(p_one)],
+        ["--listen", "127.0.0.1:0", str(p_one)],
+        ["--listen", "127.0.0.1:65536", str(p_one)],
+        ["--listen", "127.0.0.1:8080", "--listen", "127.0.0.1:8081", str(p_one)],
+        ["--out", str(out_dup), "--out", str(out_dup), str(p_one)],
+        ["--out", "", str(p_one)],
+    ]
+    for cli_args in bad_cli:
+        done = subprocess.run([str(ENZY), "gen", *cli_args], capture_output=True, text=True)
+        check(done.returncode == 2, f"CLI {cli_args}: want exit 2, got {done.returncode} {done.stderr!r}")
+        count += 1
+
+    # Valid --listen 0.0.0.0:8080 (exact "0" octets allowed)
+    out_zero = work / "out_zero"
+    out_zero.mkdir()
+    run(str(ENZY), "gen", "--listen", "0.0.0.0:8080", "--out", str(out_zero), str(p_one))
+    check("enzy_reactor::listen(0, 8080)" in (out_zero / "enzy_entry.gen.rul").read_text(),
+          "0.0.0.0:8080 did not emit listen(0, 8080)")
+    count += 1
+
+    return count
+
+
+def test_init_negative(work):
+    """@init returning < 0 must abort startup before listening."""
+    app = work / "init_fail.rul"
+    app.write_text('''cap 0x0
+export func bad::boot 0
+export func bad::ok 1
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
+proof auto rule=func_region_effect func=0 slot=none pre=owned post=owned
+proof auto rule=func_region_effect func=1 slot=none pre=owned post=owned
+# @init
+Func bad::boot
+Return -1
+End 0
+# @route GET /ok
+# @auth scheme="none"
+Func bad::ok
+local %ctx = 0
+Return 0
+End 0
+''')
+    out = work / "init_fail_out"
+    out.mkdir()
+    port = free_port()
+    run(str(ENZY), "gen", "--listen", f"127.0.0.1:{port}", "--out", str(out), str(app))
+    entry = str(out / "enzy_entry.gen.rul")
+    for mode, flags in (("plain", []), ("optimize", ["--optimize"])):
+        rl, exe = str(out / f"{mode}.rl"), str(out / mode)
+        run("rul", "link", *flags, *RUNTIME, str(app), entry, "-o", rl, "--entry", "app::main")
+        run("rul", "build", rl, "-o", exe)
+        done = subprocess.run([exe], capture_output=True, timeout=5)
+        check(done.returncode != 0, f"@init < 0 ({mode}): expected non-zero exit, got 0")
 
 
 def main():
@@ -343,6 +579,19 @@ def main():
         except AssertionError:
             failed += 1
             print("FAIL generator errors")
+            traceback.print_exc()
+        try:
+            print(f"PASS generator regressions ({generator_regressions(work)} cases)")
+        except AssertionError:
+            failed += 1
+            print("FAIL generator regressions")
+            traceback.print_exc()
+        try:
+            test_init_negative(work)
+            print("PASS @init < 0 aborts startup (plain + --optimize)")
+        except (AssertionError, subprocess.TimeoutExpired):
+            failed += 1
+            print("FAIL @init < 0 aborts startup")
             traceback.print_exc()
         port, binaries = build(work)
         print("PASS two runs identical; plain and --optimize link")
