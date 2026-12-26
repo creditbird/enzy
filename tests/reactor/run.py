@@ -644,6 +644,46 @@ def test_auth_and_rate_limit():
         expect(c.request("GET", "/limited"), 401)
 
 
+# 12
+def test_next_event_over_one_million_turns():
+    """Over 1,000,000 non-completing reads inside one next_event() call must not trap."""
+    with Server("6=5000") as srv:
+        head = request_bytes("POST", "/echo", [("Content-Length", "500000")], length=False)
+        sends = []
+        for _ in range(4):
+            c = srv.client()
+            c.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            c.send(head)
+            sends.append(c.sock.send)
+        s0, s1, s2, s3 = sends
+        one = b"a"
+        rounds = 0
+        start = time.monotonic()
+        try:
+            for rounds in range(1, 450001):
+                s0(one)
+                s1(one)
+                s2(one)
+                s3(one)
+                if (rounds & 16383) == 0:
+                    rc = srv.proc.poll()
+                    if rc is not None:
+                        raise AssertionError(
+                            "server exited with code %d after %d writes (%.2f s)"
+                            % (rc, rounds * 4, time.monotonic() - start)
+                        )
+        except OSError as exc:
+            time.sleep(0.05)
+            rc = srv.proc.poll()
+            raise AssertionError(
+                "server exited with code %s after %d writes (%.2f s): %s"
+                % (rc, rounds * 4, time.monotonic() - start, exc)
+            )
+        rc = srv.proc.poll()
+        check(rc is None, "server exited with code %s after %d writes" % (rc, rounds * 4))
+        expect(srv.client().request("GET", "/health"), 200, b"ok")
+
+
 def main():
     global BINARY
     parser = argparse.ArgumentParser()

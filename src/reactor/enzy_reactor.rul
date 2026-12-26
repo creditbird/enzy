@@ -3651,9 +3651,9 @@ If $f62_m4
     End
   End
 End
-# while True:
+# while FOREVER:
 Block
-  Loop proof=1
+  Loop
     # if g(G_WAKE) != 0:
     $f62_t14 = RegionLoad i64x1 2 13
     $f62_m15 = CmpEq $f62_t14 0
