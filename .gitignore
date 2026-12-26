@@ -21,3 +21,6 @@ dist/
 # Python bytecode
 __pycache__/
 *.py[cod]
+
+# Written by `enzy gen`
+*.gen.rul

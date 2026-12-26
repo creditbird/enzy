@@ -1,0 +1,180 @@
+# jobs: a deferred request. The handler parks the request and signals an
+# eventfd; the program's wakeup hook answers it on a later turn of the loop.
+# jobs.state cell 0 is the descriptor, cell 1 the number of parked requests,
+# cells 2..33 their tickets.
+cap NET|CLOCK|STDIO|DIVERGE
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.slots 2
+import region enzy.events 3
+export region jobs.state 4
+
+import func enzy_reactor::defer 0
+import func enzy_reactor::resume 1
+import func enzy_wire::begin 2
+import func enzy_wire::w_raw 3
+import func enzy_reactor::queue_response 4
+export func jobs::setup 7
+export func jobs::start 8
+export func jobs::drain 9
+
+# Proof 1 bounds every loop in the module.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=1024 witness=i64:plain
+proof auto rule=region_decl target=4 lo=0 hi=64 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=2 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=5 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=6 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=7 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=8 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=9 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=1 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=2 slots=0,1 pre=owned post=owned
+func_region_effect func=3 slots=0,1 pre=owned post=owned
+func_region_effect func=4 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=5 slots=0 pre=owned post=owned
+proof auto rule=func_region_effect func=6 slot=none pre=owned post=owned
+func_region_effect func=7 slots=0,4 pre=owned post=owned
+func_region_effect func=8 slots=0,1,2,3,4 pre=owned post=owned
+func_region_effect func=9 slots=0,1,2,3,4 pre=owned post=owned
+
+data seg 0 {
+  K_DONE = "{\"done\":true}"
+}
+
+Func 5
+local %i = 0
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i 13
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    $at = Add %i 3072
+    RegionStore u8x1 0 $at $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# span of the literal at data offset %off, %len bytes
+Func 6
+local %off = 0
+local %len = 1
+$at = Add %off 3072
+$hi = Shl $at 32
+$sp = BitOr $hi %len
+Return $sp
+End 0
+
+# Returns the eventfd the reactor has to watch.
+Func jobs::setup
+local %fd = 0
+RegionNew i64x1 4 64
+$c = Call 5()
+$z = ConstI64 0
+%fd = SysEventfd i64x1 a=$z b=$z
+RegionStore i64x1 4 0 %fd
+RegionStore i64x1 4 1 0
+# the eight bytes of the counter increment
+$n0 = ConstI64 1
+$b0 = Cast u8x1 $n0
+RegionStore u8x1 0 4072 $b0
+$n1 = ConstI64 0
+$b1 = Cast u8x1 $n1
+RegionStore u8x1 0 4073 $b1
+$n2 = ConstI64 0
+$b2 = Cast u8x1 $n2
+RegionStore u8x1 0 4074 $b2
+$n3 = ConstI64 0
+$b3 = Cast u8x1 $n3
+RegionStore u8x1 0 4075 $b3
+$n4 = ConstI64 0
+$b4 = Cast u8x1 $n4
+RegionStore u8x1 0 4076 $b4
+$n5 = ConstI64 0
+$b5 = Cast u8x1 $n5
+RegionStore u8x1 0 4077 $b5
+$n6 = ConstI64 0
+$b6 = Cast u8x1 $n6
+RegionStore u8x1 0 4078 $b6
+$n7 = ConstI64 0
+$b7 = Cast u8x1 $n7
+RegionStore u8x1 0 4079 $b7
+Return %fd
+End 0
+
+# @route POST /jobs
+# @auth scheme="api_key" scope="jobs.write"
+Func jobs::start
+local %ctx = 0
+local %n = 1
+%n = RegionLoad i64x1 4 1
+$full = CmpLt %n 32
+$is_full = MaskNot $full
+If $is_full
+  Return 503
+End
+$t = Call enzy_reactor::defer(%ctx)
+$bad = CmpLt $t 0
+If $bad
+  Return 500
+End
+$at = Add %n 2
+RegionStore i64x1 4 $at $t
+$next = Add %n 1
+RegionStore i64x1 4 1 $next
+$fd = RegionLoad i64x1 4 0
+$off = ConstI64 4072
+$len = ConstI64 8
+$w = SysWrite i64x1 a=$fd b=0 c=$off d=$len
+Return 1
+End 0
+
+# Answers every parked request.
+Func jobs::drain
+local %i = 0
+local %n = 1
+local %ctx = 2
+%n = RegionLoad i64x1 4 1
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i %n
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $at = Add %i 2
+    $t = RegionLoad i64x1 4 $at
+    %ctx = Call enzy_reactor::resume($t)
+    $live = CmpLt 0 %ctx
+    If $live
+      $b = Call enzy_wire::begin(%ctx, 200, 1)
+      $o_sp = ConstI64 K_DONE.off
+      $l_sp = ConstI64 K_DONE.len
+      $sp = Call 6($o_sp, $l_sp)
+      $w = Call enzy_wire::w_raw(%ctx, $sp)
+      $q = Call enzy_reactor::queue_response(%ctx)
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+RegionStore i64x1 4 1 0
+Return 0
+End 0

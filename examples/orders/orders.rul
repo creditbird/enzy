@@ -1,0 +1,183 @@
+# orders: handlers that use a region of their own, orders.data. Cell 0 counts
+# the orders created since start.
+cap 0x0
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+export region orders.data 2
+
+import func enzy_wire::begin 0
+import func enzy_wire::w_raw 1
+import func enzy_wire::segment 2
+import func enzy_wire::w_str 3
+import func enzy_wire::w_i64 4
+export func orders::setup 7
+export func orders::get 9
+export func orders::items 10
+export func orders::stats 11
+export func orders::create 12
+export func orders::remove 13
+
+# Proof 1 bounds every loop in the module.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=4096 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=6 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=7 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=10 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=11 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=12 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=13 lo=1 hi=i64 witness=i64
+
+func_region_effect func=0 slots=0,1 pre=owned post=owned
+func_region_effect func=1 slots=0,1 pre=owned post=owned
+func_region_effect func=2 slots=0,1 pre=owned post=owned
+func_region_effect func=3 slots=0,1 pre=owned post=owned
+func_region_effect func=4 slots=0,1 pre=owned post=owned
+func_region_effect func=5 slots=0 pre=owned post=owned
+proof auto rule=func_region_effect func=6 slot=none pre=owned post=owned
+func_region_effect func=7 slots=0,2 pre=owned post=owned
+func_region_effect func=8 slots=0,1 pre=owned post=owned
+func_region_effect func=9 slots=0,1 pre=owned post=owned
+func_region_effect func=10 slots=0,1 pre=owned post=owned
+func_region_effect func=11 slots=0,1,2 pre=owned post=owned
+func_region_effect func=12 slots=0,1,2 pre=owned post=owned
+proof auto rule=func_region_effect func=13 slot=none pre=owned post=owned
+
+data seg 0 {
+  K_ID = "{\"id\":"
+  K_STATS = "{\"created\":"
+  K_ITEMS = "{\"items_of\":"
+  K_END = "}"
+}
+
+Func 5
+local %i = 0
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i 30
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    $at = Add %i 1024
+    RegionStore u8x1 0 $at $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# span of the literal at data offset %off, %len bytes
+Func 6
+local %off = 0
+local %len = 1
+$at = Add %off 1024
+$hi = Shl $at 32
+$sp = BitOr $hi %len
+Return $sp
+End 0
+
+Func orders::setup
+RegionNew i64x1 2 4096
+$c = Call 5()
+RegionStore i64x1 2 0 0
+Return 0
+End 0
+
+# {"<key>":<text of path segment 1>}
+Func 8
+local %ctx = 0
+local %key = 1
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+$w1 = Call enzy_wire::w_raw(%ctx, %key)
+$seg = Call enzy_wire::segment(%ctx, 1)
+$w2 = Call enzy_wire::w_str(%ctx, $seg)
+$o_end = ConstI64 K_END.off
+$l_end = ConstI64 K_END.len
+$end = Call 6($o_end, $l_end)
+$w3 = Call enzy_wire::w_raw(%ctx, $end)
+Return 0
+End 0
+
+# @route GET /orders/:id
+# @auth scheme="api_key" scope="orders.read" rate_limit="5/m"
+Func orders::get
+local %ctx = 0
+$o_key = ConstI64 K_ID.off
+$l_key = ConstI64 K_ID.len
+$key = Call 6($o_key, $l_key)
+$r = Call 8(%ctx, $key)
+Return $r
+End 0
+
+# @route GET /orders/:id/items
+# @auth scheme="api_key" scope="orders.read"
+Func orders::items
+local %ctx = 0
+$o_key = ConstI64 K_ITEMS.off
+$l_key = ConstI64 K_ITEMS.len
+$key = Call 6($o_key, $l_key)
+$r = Call 8(%ctx, $key)
+Return $r
+End 0
+
+# A static segment wins over ":id", so this route is not an order called "stats".
+# @route GET /orders/stats
+# @auth scheme="api_key" scope="orders.read"
+Func orders::stats
+local %ctx = 0
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+$o_key = ConstI64 K_STATS.off
+$l_key = ConstI64 K_STATS.len
+$key = Call 6($o_key, $l_key)
+$w1 = Call enzy_wire::w_raw(%ctx, $key)
+$n = RegionLoad i64x1 2 0
+$w2 = Call enzy_wire::w_i64(%ctx, $n)
+$o_end = ConstI64 K_END.off
+$l_end = ConstI64 K_END.len
+$end = Call 6($o_end, $l_end)
+$w3 = Call enzy_wire::w_raw(%ctx, $end)
+Return 0
+End 0
+
+# @route POST /orders
+# @auth scheme="api_key" scope="orders.read orders.write" idempotent=true audit=true
+Func orders::create
+local %ctx = 0
+$n = RegionLoad i64x1 2 0
+$next = Add $n 1
+RegionStore i64x1 2 0 $next
+$b = Call enzy_wire::begin(%ctx, 201, 1)
+$o_key = ConstI64 K_STATS.off
+$l_key = ConstI64 K_STATS.len
+$key = Call 6($o_key, $l_key)
+$w1 = Call enzy_wire::w_raw(%ctx, $key)
+$w2 = Call enzy_wire::w_i64(%ctx, $next)
+$o_end = ConstI64 K_END.off
+$l_end = ConstI64 K_END.len
+$end = Call 6($o_end, $l_end)
+$w3 = Call enzy_wire::w_raw(%ctx, $end)
+Return 0
+End 0
+
+# Returns a status instead of writing: the generated program answers with it.
+# @route DELETE /orders/:id
+# @auth scheme="api_key" scope="orders.write"
+Func orders::remove
+local %ctx = 0
+Return 409
+End 0

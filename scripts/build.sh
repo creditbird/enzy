@@ -38,7 +38,23 @@ run_check() {
   echo "[enzy] Checking pure-Rul modules..."
   while IFS= read -r -d '' f; do
     rul check --module "$f"
-  done < <(find src tests -type f -name "*.rul" -print0 | sort -z)
+  done < <(find src tests examples -type f -name "*.rul" ! -name "*.gen.rul" -print0 | sort -z)
+}
+
+# The `enzy` program. Library modules come first, the entry module last.
+run_cli() {
+  echo "[enzy] Building build/enzy..."
+  rul link src/cli/enzy_gen.rul src/cli/enzy_cli.rul -o build/enzy.rl --entry enzy_cli::main
+  rul build build/enzy.rl -o build/enzy
+}
+
+# `enzy gen` on the sample application: errors, sockets, router and region sets.
+run_gen_test() {
+  run_cli || return 1
+  local t
+  for t in run router effects; do
+    PYTHONDONTWRITEBYTECODE=1 python3 "tests/gen/$t.py" --enzy build/enzy || return 1
+  done
 }
 
 # Runs one test in both modes (plain link, then `--optimize`).
@@ -251,6 +267,12 @@ case "$cmd" in
   budget)
     run_budget
     ;;
+  cli)
+    run_cli
+    ;;
+  gen)
+    run_gen_test
+    ;;
   deps)
     run_deps
     ;;
@@ -262,9 +284,10 @@ case "$cmd" in
     run_check
     run_budget
     run_test_core
+    run_gen_test
     ;;
   *)
-    echo "Usage: $0 {check|budget|deps|test-core|all}" >&2
+    echo "Usage: $0 {check|budget|deps|test-core|cli|gen|all}" >&2
     exit 2
     ;;
 esac
