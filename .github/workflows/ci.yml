@@ -41,5 +41,8 @@ jobs:
       - name: Budget
         run: ./scripts/build.sh budget
 
+      - name: Fetch pinned library sources
+        run: ./scripts/build.sh deps
+
       - name: Test core (plain and --optimize)
         run: ./scripts/build.sh test-core

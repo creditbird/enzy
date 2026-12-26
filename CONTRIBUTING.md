@@ -30,10 +30,11 @@ Enzy is a compile-time wired web framework and offline typed SQL engine written 
    ```bash
    git checkout -b feat/your-change
    ```
-3. Run the verification suite before opening a Pull Request (CI runs the same three commands):
+3. Run the verification suite before opening a Pull Request (CI runs the same commands):
    ```bash
    ./scripts/build.sh check       # static verification of every .rul module
    ./scripts/build.sh budget      # <= 5 `export region` in src/wire, src/auth, src/reactor; no Rust files
+   ./scripts/build.sh deps        # once: pinned rul stdlib and rul-ext sources, into build/deps
    ./scripts/build.sh test-core   # every tests/**/*_test.rul, plain and --optimize
    ```
 
@@ -41,16 +42,17 @@ Enzy is a compile-time wired web framework and offline typed SQL engine written 
 
 `test-core` finds every `tests/**/*_test.rul` automatically; there is no list to update.
 
-- The **first line** of the test file must be `# link: <files>`: the files to link, relative to the repository root, separated by spaces, libraries first. The test file itself is always linked last.
+- The **first line** of the test file must be `# link: <files>`: the files to link, relative to the repository root, separated by spaces, libraries first. The test file itself is always linked last; listing it is optional.
   ```
   # link: src/core/version.rul
   ```
+- A library module is written `${RUL_STDLIB}/sha256.rul` or `${RUL_EXT}/openapi/openapi.rul`. `./scripts/build.sh deps` fetches both at the pinned versions; set `RUL_STDLIB` or `RUL_EXT` to use your own copy.
 - A test passes by returning `0` and fails by trapping (for example `Div 1 0`). A test passes only if `rul run` prints `Output_i64=0 `.
 - Each test runs twice: linked normally, then linked with `rul link --optimize`. Both must pass.
 - Up to 4 tests run at the same time. A test that uses `enzy.buf` costs about 200 MB and 0.5 s, so put several cases in one file.
 - A missing `# link:` line, a link error or a wrong result fails the run. The failing test's name and log are printed.
 - Logs and build files are written under `build/` (ignored by git).
-- Python is allowed only for test tooling under `tests/`, never in `src/`.
+- Python is allowed only for test tooling under `tests/`, never in `src/`. If tests are written by a script, name it `generate.py` and give it a `--check` flag that fails when a file is stale; `test-core` runs it.
 
 ## License
 

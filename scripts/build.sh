@@ -12,6 +12,27 @@ TEST_JOBS=4
 # Maximum number of `export region` declarations across the runtime modules.
 REGION_BUDGET=5
 BUDGET_DIRS=(src/wire src/auth src/reactor)
+# Pinned sources that tests may link. `deps` fetches them; set the two variables
+# to use copies you already have.
+RUL_TAG=v1.3.3
+RUL_EXT_REV=8400d3495f437986318c085ae933b7012c12ba7c
+RUL_STDLIB="${RUL_STDLIB:-build/deps/rul/stdlib}"
+RUL_EXT="${RUL_EXT:-build/deps/rul-ext}"
+
+# Shallow checkout of one revision: fetch_rev <url> <tag or commit> <directory>
+fetch_rev() {
+  rm -rf "$3"
+  mkdir -p "$3"
+  git -C "$3" init -q
+  git -C "$3" fetch -q --depth 1 "$1" "$2"
+  git -C "$3" checkout -q --detach FETCH_HEAD
+}
+
+run_deps() {
+  echo "[enzy] Fetching rul ${RUL_TAG} and rul-ext ${RUL_EXT_REV:0:7} into build/deps..."
+  fetch_rev https://github.com/rul-lang/rul "refs/tags/$RUL_TAG" build/deps/rul
+  fetch_rev https://github.com/rul-lang/rul-ext "$RUL_EXT_REV" build/deps/rul-ext
+}
 
 run_check() {
   echo "[enzy] Checking pure-Rul modules..."
@@ -39,22 +60,34 @@ run_one_test() {
   local start=$SECONDS
   first="$(head -n 1 "$test_file" || true)"
   first="${first%$'\r'}"
-  local -a link_files=()
+  local -a listed=() link_files=()
   if [[ "$first" =~ ^#[[:space:]]*link:[[:space:]]*(.*)$ ]]; then
-    read -r -a link_files <<<"${BASH_REMATCH[1]}"
+    read -r -a listed <<<"${BASH_REMATCH[1]}"
   fi
 
   if [[ ! "$first" =~ ^#[[:space:]]*link: ]]; then
     fail="missing '# link:' header on the first line"
-  elif ((${#link_files[@]} == 0)); then
+  elif ((${#listed[@]} == 0)); then
     fail="'# link:' header lists no files"
   else
-    local f
-    for f in "${link_files[@]}"; do
-      if [[ "$f" == /* || "$f" == *..* || ! -f "$f" ]]; then
-        fail="linked file not found in repo: $f"
+    local f path
+    for f in "${listed[@]}"; do
+      # The test itself is always linked last, so listing it is optional.
+      [[ "$f" == "$test_file" ]] && continue
+      case "$f" in
+        '${RUL_STDLIB}/'*) path="$RUL_STDLIB/${f#*/}" ;;
+        '${RUL_EXT}/'*) path="$RUL_EXT/${f#*/}" ;;
+        *) path="$f" ;;
+      esac
+      if [[ "$f" == /* || "$f" == *..* ]]; then
+        fail="linked file must be relative to the repo root: $f"
+        break
+      elif [[ ! -f "$path" ]]; then
+        fail="linked file not found: $f"
+        [[ "$path" == "$f" ]] || fail+=" (run ./scripts/build.sh deps)"
         break
       fi
+      link_files+=("$path")
     done
   fi
 
@@ -96,7 +129,17 @@ run_one_test() {
   echo "PASS ${test_file} (${took}s)"
 }
 
+# Test files written by a generate.py must match what it writes now.
+run_generated_check() {
+  local g
+  while IFS= read -r -d '' g; do
+    echo "[enzy] $g --check"
+    python3 "$g" --check || return 1
+  done < <(find tests -type f -name 'generate.py' -print0 | sort -z)
+}
+
 run_test_core() {
+  run_generated_check || return 1
   echo "[enzy] Running Tier 0 == Native AOT differential tests (plain + --optimize)..."
   rm -rf build/test-core
   mkdir -p build/test-core
@@ -183,6 +226,9 @@ case "$cmd" in
   budget)
     run_budget
     ;;
+  deps)
+    run_deps
+    ;;
   _run-one)
     # Internal: worker used by test-core.
     run_one_test "${2:?test file required}"
@@ -193,7 +239,7 @@ case "$cmd" in
     run_test_core
     ;;
   *)
-    echo "Usage: $0 {check|budget|test-core|all}" >&2
+    echo "Usage: $0 {check|budget|deps|test-core|all}" >&2
     exit 2
     ;;
 esac
