@@ -628,18 +628,15 @@ def pump(busy, seconds):
             b.pump()
 
 
-def health_among(srv, busy):
-    """One health check while other connections keep the server busy: the answer, within 1 s."""
-    c = srv.client()
+def health_among(c, busy):
+    """One health check on `c` while the others keep the server busy: the answer, within 1 s."""
     c.send(request_bytes("GET", "/health"))
     end = time.monotonic() + 1
     while not select.select([c.sock], [], [], 0)[0]:
         check(time.monotonic() < end, "a health check was not answered within 1 s")
         for b in busy:
             b.pump()
-    response = c.response()
-    c.close()
-    return response
+    return c.response()
 
 
 def test_reserved_slots_are_shared():
@@ -647,9 +644,11 @@ def test_reserved_slots_are_shared():
     with Server() as srv:
         held = hold(srv, 126)
         busy = [Busy(srv, "/health"), Busy(srv, "/health")]
-        for _ in range(12):
-            pump(busy, 0.1)
-            expect(health_among(srv, busy), 200, b"ok")
+        kept = srv.client()
+        for _ in range(8):
+            for c in (kept, srv.client()):
+                pump(busy, 0.1)
+                expect(health_among(c, busy), 200, b"ok")
         ended = busy[0].ended + busy[1].ended
         check(ended and set(ended) == {200}, "last answers of the connections closed: %r" % ended)
         for b in busy:
@@ -672,10 +671,10 @@ def test_reserved_slots_stalled_while_busy():
         end = time.monotonic() + 5.2
         while time.monotonic() < end:
             pump(busy, 0.2)
-            status = health_among(srv, busy)[0]
+            status = health_among(srv.client(), busy)[0]
             check(status in (200, 503), "status %d" % status)
         for _ in range(3):
-            expect(health_among(srv, busy), 200, b"ok")
+            expect(health_among(srv.client(), busy), 200, b"ok")
         for b in busy:
             b.c.close()
         release(srv, held)
