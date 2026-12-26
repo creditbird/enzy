@@ -1,0 +1,1451 @@
+# Test application of the reactor tests and of the load tests. It listens on
+# 127.0.0.1 and links the three runtime modules.
+#
+#   gate_app <port> [<reactor config option>=<value> ...]
+#
+# GET /health, /ready, /plain, /num/:n, /big, /hold, /stat, /forget, /private,
+# /limited, /ready?release=1; POST /echo, /fds?n=N. The API key it registers is
+# a made-up test value.
+cap NET|CLOCK|STDIO|DIVERGE
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.auth 2
+import region enzy.slots 3
+import region enzy.events 4
+export region app.state 5
+
+import func enzy_wire::init 0
+import func enzy_wire::config 1
+import func enzy_wire::tick 2
+import func enzy_wire::reset 3
+import func enzy_wire::feed 4
+import func enzy_wire::consumed 5
+import func enzy_wire::interim 6
+import func enzy_wire::finish 7
+import func enzy_wire::path_eq 8
+import func enzy_wire::segments 9
+import func enzy_wire::segment 10
+import func enzy_wire::seg_eq 11
+import func enzy_wire::query 12
+import func enzy_wire::header 13
+import func enzy_wire::known 14
+import func enzy_wire::begin 15
+import func enzy_wire::resp_header 16
+import func enzy_wire::retry_after 17
+import func enzy_wire::w_raw 18
+import func enzy_wire::w_byte 19
+import func enzy_wire::w_str 20
+import func enzy_wire::w_i64 21
+import func enzy_wire::w_f64 22
+import func enzy_wire::w_bool 23
+import func enzy_wire::w_null 24
+import func enzy_wire::tx_reserve 25
+import func enzy_wire::tx_escape 26
+import func enzy_wire::fail 27
+import func enzy_wire::fail_with 28
+import func enzy_auth::init 29
+import func enzy_auth::config 30
+import func enzy_auth::add_scope 31
+import func enzy_auth::add_key 32
+import func enzy_auth::add_secret 33
+import func enzy_auth::clear 34
+import func enzy_auth::check_api_key 35
+import func enzy_auth::check_bearer 36
+import func enzy_auth::check_hmac 37
+import func enzy_auth::authorize 38
+import func enzy_auth::rate_limit 39
+import func enzy_auth::tenant 40
+import func enzy_auth::scopes 41
+import func enzy_auth::identity 42
+import func enzy_reactor::init 43
+import func enzy_reactor::config 44
+import func enzy_reactor::listen 45
+import func enzy_reactor::next_event 46
+import func enzy_reactor::queue_response 47
+import func enzy_reactor::defer 48
+import func enzy_reactor::resume 49
+import func enzy_reactor::register_wakeup_fd 50
+import func enzy_reactor::now_ms 51
+import func enzy_reactor::now_s 52
+import func enzy_reactor::stat 53
+export func app::main 75
+
+# Proof 1 bounds every loop that carries it.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=4 lo=0 hi=1024 witness=i64:plain
+proof auto rule=region_decl target=5 lo=0 hi=4096 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=16 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=17 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=18 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=2 hi=i64,f64 witness=i64
+proof auto rule=func_sig target=23 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=28 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=29 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=31 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=32 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=33 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=34 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=35 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=36 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=37 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=38 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=39 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=40 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=41 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=42 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=43 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=44 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=45 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=46 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=47 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=48 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=49 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=50 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=51 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=52 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=53 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=54 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=55 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=56 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=57 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=58 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=59 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=60 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=61 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=62 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=63 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=64 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=65 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=66 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=67 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=68 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=69 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=70 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=71 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=72 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=73 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=74 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=75 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=0 pre=owned post=owned
+func_region_effect func=0 slots=1..=1 pre=owned post=owned
+func_region_effect func=1 slots=0..=0 pre=owned post=owned
+func_region_effect func=1 slots=1..=1 pre=owned post=owned
+func_region_effect func=2 slots=0..=0 pre=owned post=owned
+func_region_effect func=2 slots=1..=1 pre=owned post=owned
+func_region_effect func=3 slots=0..=0 pre=owned post=owned
+func_region_effect func=3 slots=1..=1 pre=owned post=owned
+func_region_effect func=4 slots=0..=0 pre=owned post=owned
+func_region_effect func=4 slots=1..=1 pre=owned post=owned
+func_region_effect func=5 slots=0..=0 pre=owned post=owned
+func_region_effect func=5 slots=1..=1 pre=owned post=owned
+func_region_effect func=6 slots=0..=0 pre=owned post=owned
+func_region_effect func=6 slots=1..=1 pre=owned post=owned
+func_region_effect func=7 slots=0..=0 pre=owned post=owned
+func_region_effect func=7 slots=1..=1 pre=owned post=owned
+func_region_effect func=8 slots=0..=0 pre=owned post=owned
+func_region_effect func=8 slots=1..=1 pre=owned post=owned
+func_region_effect func=9 slots=0..=0 pre=owned post=owned
+func_region_effect func=9 slots=1..=1 pre=owned post=owned
+func_region_effect func=10 slots=0..=0 pre=owned post=owned
+func_region_effect func=10 slots=1..=1 pre=owned post=owned
+func_region_effect func=11 slots=0..=0 pre=owned post=owned
+func_region_effect func=11 slots=1..=1 pre=owned post=owned
+func_region_effect func=12 slots=0..=0 pre=owned post=owned
+func_region_effect func=12 slots=1..=1 pre=owned post=owned
+func_region_effect func=13 slots=0..=0 pre=owned post=owned
+func_region_effect func=13 slots=1..=1 pre=owned post=owned
+func_region_effect func=14 slots=0..=0 pre=owned post=owned
+func_region_effect func=14 slots=1..=1 pre=owned post=owned
+func_region_effect func=15 slots=0..=0 pre=owned post=owned
+func_region_effect func=15 slots=1..=1 pre=owned post=owned
+func_region_effect func=16 slots=0..=0 pre=owned post=owned
+func_region_effect func=16 slots=1..=1 pre=owned post=owned
+func_region_effect func=17 slots=0..=0 pre=owned post=owned
+func_region_effect func=17 slots=1..=1 pre=owned post=owned
+func_region_effect func=18 slots=0..=0 pre=owned post=owned
+func_region_effect func=18 slots=1..=1 pre=owned post=owned
+func_region_effect func=19 slots=0..=0 pre=owned post=owned
+func_region_effect func=19 slots=1..=1 pre=owned post=owned
+func_region_effect func=20 slots=0..=0 pre=owned post=owned
+func_region_effect func=20 slots=1..=1 pre=owned post=owned
+func_region_effect func=21 slots=0..=0 pre=owned post=owned
+func_region_effect func=21 slots=1..=1 pre=owned post=owned
+func_region_effect func=22 slots=0..=0 pre=owned post=owned
+func_region_effect func=22 slots=1..=1 pre=owned post=owned
+func_region_effect func=23 slots=0..=0 pre=owned post=owned
+func_region_effect func=23 slots=1..=1 pre=owned post=owned
+func_region_effect func=24 slots=0..=0 pre=owned post=owned
+func_region_effect func=24 slots=1..=1 pre=owned post=owned
+func_region_effect func=25 slots=0..=0 pre=owned post=owned
+func_region_effect func=25 slots=1..=1 pre=owned post=owned
+func_region_effect func=26 slots=0..=0 pre=owned post=owned
+func_region_effect func=26 slots=1..=1 pre=owned post=owned
+func_region_effect func=27 slots=0..=0 pre=owned post=owned
+func_region_effect func=27 slots=1..=1 pre=owned post=owned
+func_region_effect func=28 slots=0..=0 pre=owned post=owned
+func_region_effect func=28 slots=1..=1 pre=owned post=owned
+func_region_effect func=29 slots=0..=0 pre=owned post=owned
+func_region_effect func=29 slots=2..=2 pre=owned post=owned
+func_region_effect func=30 slots=0..=0 pre=owned post=owned
+func_region_effect func=30 slots=2..=2 pre=owned post=owned
+func_region_effect func=31 slots=0..=0 pre=owned post=owned
+func_region_effect func=31 slots=2..=2 pre=owned post=owned
+func_region_effect func=32 slots=0..=0 pre=owned post=owned
+func_region_effect func=32 slots=2..=2 pre=owned post=owned
+func_region_effect func=33 slots=0..=0 pre=owned post=owned
+func_region_effect func=33 slots=2..=2 pre=owned post=owned
+func_region_effect func=34 slots=0..=0 pre=owned post=owned
+func_region_effect func=34 slots=2..=2 pre=owned post=owned
+func_region_effect func=35 slots=0..=0 pre=owned post=owned
+func_region_effect func=35 slots=2..=2 pre=owned post=owned
+func_region_effect func=36 slots=0..=0 pre=owned post=owned
+func_region_effect func=36 slots=2..=2 pre=owned post=owned
+func_region_effect func=37 slots=0..=0 pre=owned post=owned
+func_region_effect func=37 slots=2..=2 pre=owned post=owned
+func_region_effect func=38 slots=0..=0 pre=owned post=owned
+func_region_effect func=38 slots=2..=2 pre=owned post=owned
+func_region_effect func=39 slots=0..=0 pre=owned post=owned
+func_region_effect func=39 slots=2..=2 pre=owned post=owned
+func_region_effect func=40 slots=0..=0 pre=owned post=owned
+func_region_effect func=40 slots=2..=2 pre=owned post=owned
+func_region_effect func=41 slots=0..=0 pre=owned post=owned
+func_region_effect func=41 slots=2..=2 pre=owned post=owned
+func_region_effect func=42 slots=0..=0 pre=owned post=owned
+func_region_effect func=42 slots=2..=2 pre=owned post=owned
+func_region_effect func=43 slots=0..=0 pre=owned post=owned
+func_region_effect func=43 slots=1..=1 pre=owned post=owned
+func_region_effect func=43 slots=3..=3 pre=owned post=owned
+func_region_effect func=43 slots=4..=4 pre=owned post=owned
+func_region_effect func=44 slots=0..=0 pre=owned post=owned
+func_region_effect func=44 slots=1..=1 pre=owned post=owned
+func_region_effect func=44 slots=3..=3 pre=owned post=owned
+func_region_effect func=44 slots=4..=4 pre=owned post=owned
+func_region_effect func=45 slots=0..=0 pre=owned post=owned
+func_region_effect func=45 slots=1..=1 pre=owned post=owned
+func_region_effect func=45 slots=3..=3 pre=owned post=owned
+func_region_effect func=45 slots=4..=4 pre=owned post=owned
+func_region_effect func=46 slots=0..=0 pre=owned post=owned
+func_region_effect func=46 slots=1..=1 pre=owned post=owned
+func_region_effect func=46 slots=3..=3 pre=owned post=owned
+func_region_effect func=46 slots=4..=4 pre=owned post=owned
+func_region_effect func=47 slots=0..=0 pre=owned post=owned
+func_region_effect func=47 slots=1..=1 pre=owned post=owned
+func_region_effect func=47 slots=3..=3 pre=owned post=owned
+func_region_effect func=47 slots=4..=4 pre=owned post=owned
+func_region_effect func=48 slots=0..=0 pre=owned post=owned
+func_region_effect func=48 slots=1..=1 pre=owned post=owned
+func_region_effect func=48 slots=3..=3 pre=owned post=owned
+func_region_effect func=48 slots=4..=4 pre=owned post=owned
+func_region_effect func=49 slots=0..=0 pre=owned post=owned
+func_region_effect func=49 slots=1..=1 pre=owned post=owned
+func_region_effect func=49 slots=3..=3 pre=owned post=owned
+func_region_effect func=49 slots=4..=4 pre=owned post=owned
+func_region_effect func=50 slots=0..=0 pre=owned post=owned
+func_region_effect func=50 slots=1..=1 pre=owned post=owned
+func_region_effect func=50 slots=3..=3 pre=owned post=owned
+func_region_effect func=50 slots=4..=4 pre=owned post=owned
+func_region_effect func=51 slots=0..=0 pre=owned post=owned
+func_region_effect func=51 slots=1..=1 pre=owned post=owned
+func_region_effect func=51 slots=3..=3 pre=owned post=owned
+func_region_effect func=51 slots=4..=4 pre=owned post=owned
+func_region_effect func=52 slots=0..=0 pre=owned post=owned
+func_region_effect func=52 slots=1..=1 pre=owned post=owned
+func_region_effect func=52 slots=3..=3 pre=owned post=owned
+func_region_effect func=52 slots=4..=4 pre=owned post=owned
+func_region_effect func=53 slots=0..=0 pre=owned post=owned
+func_region_effect func=53 slots=1..=1 pre=owned post=owned
+func_region_effect func=53 slots=3..=3 pre=owned post=owned
+func_region_effect func=53 slots=4..=4 pre=owned post=owned
+func_region_effect func=54 slots=0..=0 pre=owned post=owned
+func_region_effect func=54 slots=1..=1 pre=owned post=owned
+func_region_effect func=54 slots=2..=2 pre=owned post=owned
+func_region_effect func=54 slots=3..=3 pre=owned post=owned
+func_region_effect func=54 slots=4..=4 pre=owned post=owned
+func_region_effect func=54 slots=5..=5 pre=owned post=owned
+func_region_effect func=55 slots=0..=0 pre=owned post=owned
+func_region_effect func=55 slots=1..=1 pre=owned post=owned
+func_region_effect func=55 slots=2..=2 pre=owned post=owned
+func_region_effect func=55 slots=3..=3 pre=owned post=owned
+func_region_effect func=55 slots=4..=4 pre=owned post=owned
+func_region_effect func=55 slots=5..=5 pre=owned post=owned
+func_region_effect func=56 slots=0..=0 pre=owned post=owned
+func_region_effect func=56 slots=1..=1 pre=owned post=owned
+func_region_effect func=56 slots=2..=2 pre=owned post=owned
+func_region_effect func=56 slots=3..=3 pre=owned post=owned
+func_region_effect func=56 slots=4..=4 pre=owned post=owned
+func_region_effect func=56 slots=5..=5 pre=owned post=owned
+func_region_effect func=57 slots=0..=0 pre=owned post=owned
+func_region_effect func=57 slots=1..=1 pre=owned post=owned
+func_region_effect func=57 slots=2..=2 pre=owned post=owned
+func_region_effect func=57 slots=3..=3 pre=owned post=owned
+func_region_effect func=57 slots=4..=4 pre=owned post=owned
+func_region_effect func=57 slots=5..=5 pre=owned post=owned
+func_region_effect func=58 slots=0..=0 pre=owned post=owned
+func_region_effect func=58 slots=1..=1 pre=owned post=owned
+func_region_effect func=58 slots=2..=2 pre=owned post=owned
+func_region_effect func=58 slots=3..=3 pre=owned post=owned
+func_region_effect func=58 slots=4..=4 pre=owned post=owned
+func_region_effect func=58 slots=5..=5 pre=owned post=owned
+func_region_effect func=59 slots=0..=0 pre=owned post=owned
+func_region_effect func=59 slots=1..=1 pre=owned post=owned
+func_region_effect func=59 slots=2..=2 pre=owned post=owned
+func_region_effect func=59 slots=3..=3 pre=owned post=owned
+func_region_effect func=59 slots=4..=4 pre=owned post=owned
+func_region_effect func=59 slots=5..=5 pre=owned post=owned
+func_region_effect func=60 slots=0..=0 pre=owned post=owned
+func_region_effect func=60 slots=1..=1 pre=owned post=owned
+func_region_effect func=60 slots=2..=2 pre=owned post=owned
+func_region_effect func=60 slots=3..=3 pre=owned post=owned
+func_region_effect func=60 slots=4..=4 pre=owned post=owned
+func_region_effect func=60 slots=5..=5 pre=owned post=owned
+func_region_effect func=61 slots=0..=0 pre=owned post=owned
+func_region_effect func=61 slots=1..=1 pre=owned post=owned
+func_region_effect func=61 slots=2..=2 pre=owned post=owned
+func_region_effect func=61 slots=3..=3 pre=owned post=owned
+func_region_effect func=61 slots=4..=4 pre=owned post=owned
+func_region_effect func=61 slots=5..=5 pre=owned post=owned
+func_region_effect func=62 slots=0..=0 pre=owned post=owned
+func_region_effect func=62 slots=1..=1 pre=owned post=owned
+func_region_effect func=62 slots=2..=2 pre=owned post=owned
+func_region_effect func=62 slots=3..=3 pre=owned post=owned
+func_region_effect func=62 slots=4..=4 pre=owned post=owned
+func_region_effect func=62 slots=5..=5 pre=owned post=owned
+func_region_effect func=63 slots=0..=0 pre=owned post=owned
+func_region_effect func=63 slots=1..=1 pre=owned post=owned
+func_region_effect func=63 slots=2..=2 pre=owned post=owned
+func_region_effect func=63 slots=3..=3 pre=owned post=owned
+func_region_effect func=63 slots=4..=4 pre=owned post=owned
+func_region_effect func=63 slots=5..=5 pre=owned post=owned
+func_region_effect func=64 slots=0..=0 pre=owned post=owned
+func_region_effect func=64 slots=1..=1 pre=owned post=owned
+func_region_effect func=64 slots=2..=2 pre=owned post=owned
+func_region_effect func=64 slots=3..=3 pre=owned post=owned
+func_region_effect func=64 slots=4..=4 pre=owned post=owned
+func_region_effect func=64 slots=5..=5 pre=owned post=owned
+func_region_effect func=65 slots=0..=0 pre=owned post=owned
+func_region_effect func=65 slots=1..=1 pre=owned post=owned
+func_region_effect func=65 slots=2..=2 pre=owned post=owned
+func_region_effect func=65 slots=3..=3 pre=owned post=owned
+func_region_effect func=65 slots=4..=4 pre=owned post=owned
+func_region_effect func=65 slots=5..=5 pre=owned post=owned
+func_region_effect func=66 slots=0..=0 pre=owned post=owned
+func_region_effect func=66 slots=1..=1 pre=owned post=owned
+func_region_effect func=66 slots=2..=2 pre=owned post=owned
+func_region_effect func=66 slots=3..=3 pre=owned post=owned
+func_region_effect func=66 slots=4..=4 pre=owned post=owned
+func_region_effect func=66 slots=5..=5 pre=owned post=owned
+func_region_effect func=67 slots=0..=0 pre=owned post=owned
+func_region_effect func=67 slots=1..=1 pre=owned post=owned
+func_region_effect func=67 slots=2..=2 pre=owned post=owned
+func_region_effect func=67 slots=3..=3 pre=owned post=owned
+func_region_effect func=67 slots=4..=4 pre=owned post=owned
+func_region_effect func=67 slots=5..=5 pre=owned post=owned
+func_region_effect func=68 slots=0..=0 pre=owned post=owned
+func_region_effect func=68 slots=1..=1 pre=owned post=owned
+func_region_effect func=68 slots=2..=2 pre=owned post=owned
+func_region_effect func=68 slots=3..=3 pre=owned post=owned
+func_region_effect func=68 slots=4..=4 pre=owned post=owned
+func_region_effect func=68 slots=5..=5 pre=owned post=owned
+func_region_effect func=69 slots=0..=0 pre=owned post=owned
+func_region_effect func=69 slots=1..=1 pre=owned post=owned
+func_region_effect func=69 slots=2..=2 pre=owned post=owned
+func_region_effect func=69 slots=3..=3 pre=owned post=owned
+func_region_effect func=69 slots=4..=4 pre=owned post=owned
+func_region_effect func=69 slots=5..=5 pre=owned post=owned
+func_region_effect func=70 slots=0..=0 pre=owned post=owned
+func_region_effect func=70 slots=1..=1 pre=owned post=owned
+func_region_effect func=70 slots=2..=2 pre=owned post=owned
+func_region_effect func=70 slots=3..=3 pre=owned post=owned
+func_region_effect func=70 slots=4..=4 pre=owned post=owned
+func_region_effect func=70 slots=5..=5 pre=owned post=owned
+func_region_effect func=71 slots=0..=0 pre=owned post=owned
+func_region_effect func=71 slots=1..=1 pre=owned post=owned
+func_region_effect func=71 slots=2..=2 pre=owned post=owned
+func_region_effect func=71 slots=3..=3 pre=owned post=owned
+func_region_effect func=71 slots=4..=4 pre=owned post=owned
+func_region_effect func=71 slots=5..=5 pre=owned post=owned
+func_region_effect func=72 slots=0..=0 pre=owned post=owned
+func_region_effect func=72 slots=1..=1 pre=owned post=owned
+func_region_effect func=72 slots=2..=2 pre=owned post=owned
+func_region_effect func=72 slots=3..=3 pre=owned post=owned
+func_region_effect func=72 slots=4..=4 pre=owned post=owned
+func_region_effect func=72 slots=5..=5 pre=owned post=owned
+func_region_effect func=73 slots=0..=0 pre=owned post=owned
+func_region_effect func=73 slots=1..=1 pre=owned post=owned
+func_region_effect func=73 slots=2..=2 pre=owned post=owned
+func_region_effect func=73 slots=3..=3 pre=owned post=owned
+func_region_effect func=73 slots=4..=4 pre=owned post=owned
+func_region_effect func=73 slots=5..=5 pre=owned post=owned
+func_region_effect func=74 slots=0..=0 pre=owned post=owned
+func_region_effect func=74 slots=1..=1 pre=owned post=owned
+func_region_effect func=74 slots=2..=2 pre=owned post=owned
+func_region_effect func=74 slots=3..=3 pre=owned post=owned
+func_region_effect func=74 slots=4..=4 pre=owned post=owned
+func_region_effect func=74 slots=5..=5 pre=owned post=owned
+func_region_effect func=75 slots=0..=0 pre=owned post=owned
+func_region_effect func=75 slots=1..=1 pre=owned post=owned
+func_region_effect func=75 slots=2..=2 pre=owned post=owned
+func_region_effect func=75 slots=3..=3 pre=owned post=owned
+func_region_effect func=75 slots=4..=4 pre=owned post=owned
+func_region_effect func=75 slots=5..=5 pre=owned post=owned
+
+# Constant bytes. Offsets used in the code are relative to segment 0.
+data seg 0 {
+  K_HEALTH = hex "2f6865616c7468"  # offset 0, length 7
+  K_READY = hex "2f7265616479"  # offset 7, length 6
+  K_PLAIN = hex "2f706c61696e"  # offset 13, length 6
+  K_BIG = hex "2f626967"  # offset 19, length 4
+  K_ECHO = hex "2f6563686f"  # offset 23, length 5
+  K_HOLD = hex "2f686f6c64"  # offset 28, length 5
+  K_FDS = hex "2f666473"  # offset 33, length 4
+  K_STAT = hex "2f73746174"  # offset 37, length 5
+  K_FORGET = hex "2f666f72676574"  # offset 42, length 7
+  K_PRIVATE = hex "2f70726976617465"  # offset 49, length 8
+  K_LIMITED = hex "2f6c696d69746564"  # offset 57, length 8
+  K_NUM = hex "6e756d"  # offset 65, length 3
+  Q_RELEASE = hex "72656c65617365"  # offset 68, length 7
+  Q_N = hex "6e"  # offset 75, length 1
+  B_OK = hex "6f6b"  # offset 76, length 2
+  B_TRUE = hex "7b226f6b223a747275657d"  # offset 78, length 11
+  B_HELD = hex "7b2268656c64223a747275657d"  # offset 89, length 13
+  B_NUM = hex "7b226e223a"  # offset 102, length 5
+  B_OPEN = hex "7b226f70656e223a"  # offset 107, length 8
+  B_RELEASED = hex "7b2272656c6561736564223a"  # offset 115, length 12
+  B_TENANT = hex "7b2274656e616e74223a"  # offset 127, length 10
+  B_BAD = hex "7b2268656c64223a66616c73657d"  # offset 137, length 14
+  TEST_KEY = hex "676174652d6170702d746573742d6b65792d30303031"  # offset 151, length 22
+  TEST_TENANT = hex "61636d65"  # offset 173, length 4
+  L_GONE = hex "726573756d653d300a"  # offset 177, length 9
+  L_END = hex "0a"  # offset 186, length 1
+}
+
+# func 54: literals()
+Func 54
+local %end = 0
+local %i = 1
+local %j = 2
+
+# end = (PAIR(L_END) >> 32) + LEN(L_END)
+$f54_t1 = ShrU 798863917057 32
+%end = Add $f54_t1 1
+# for i in range(end):
+%i = 0
+Block
+  Loop proof=1
+    $f54_m2 = CmpLt %i %end
+    $f54_m3 = MaskNot $f54_m2
+    BrIf $f54_m3 1
+    # setbyte(i, cbyte(i))
+    $f54_u5 = ConstDataLoad u8x1 0 %i
+    $f54_t4 = Cast $f54_u5
+    $f54_b6 = Cast u8x1 $f54_t4
+    RegionStore u8x1 0 %i $f54_b6
+    %i = Add %i 1
+    Br 0
+  End
+End
+# for j in range(8):
+%j = 0
+Block
+  Loop proof=1
+    $f54_m7 = CmpLt %j 8
+    $f54_m8 = MaskNot $f54_m7
+    BrIf $f54_m8 1
+    # setbyte(EVONE_AT + j, 0)
+    $f54_t9 = Add 8448 %j
+    $f54_b10 = Cast u8x1 0
+    RegionStore u8x1 0 $f54_t9 $f54_b10
+    %j = Add %j 1
+    Br 0
+  End
+End
+# setbyte(EVONE_AT, 1)
+$f54_b11 = Cast u8x1 1
+RegionStore u8x1 0 8448 $f54_b11
+# return 0
+Return 0
+End 0
+
+# func 55: num(off, n)
+Func 55
+local %off = 0
+local %n = 1
+local %sc0 = 2
+local %v = 3
+local %i = 4
+local %d = 5
+local %sc1 = 6
+
+# if n < 1 or n > 12:
+%sc0 = 1
+$f55_m2 = CmpLt %n 1
+$f55_m3 = MaskNot $f55_m2
+If $f55_m3
+  $f55_m4 = CmpGt %n 12
+  $f55_m5 = MaskNot $f55_m4
+  If $f55_m5
+    %sc0 = 0
+  End
+End
+$f55_m6 = CmpEq %sc0 1
+If $f55_m6
+  # return -1
+  Return -1
+End
+# v = 0
+%v = 0
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f55_m7 = CmpLt %i %n
+    $f55_m8 = MaskNot $f55_m7
+    BrIf $f55_m8 1
+    # d = byte(off + i) - 48
+    $f55_t10 = Add %off %i
+    $f55_u11 = RegionLoad u8x1 0 $f55_t10
+    $f55_t9 = Cast $f55_u11
+    %d = Sub $f55_t9 48
+    # if d < 0 or d > 9:
+    %sc1 = 1
+    $f55_m13 = CmpLt %d 0
+    $f55_m14 = MaskNot $f55_m13
+    If $f55_m14
+      $f55_m15 = CmpGt %d 9
+      $f55_m16 = MaskNot $f55_m15
+      If $f55_m16
+        %sc1 = 0
+      End
+    End
+    $f55_m17 = CmpEq %sc1 1
+    If $f55_m17
+      # return -1
+      Return -1
+    End
+    # v = v * 10 + d
+    $f55_t18 = Mul %v 10
+    %v = Add $f55_t18 %d
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return v
+Return %v
+End 0
+
+# func 56: span_num(span)
+Func 56
+local %span = 0
+
+# if span < 0:
+$f56_m1 = CmpLt %span 0
+If $f56_m1
+  # return -1
+  Return -1
+End
+# return _num(span >> 32, span & 4294967295)
+$f56_t3 = ShrU %span 32
+$f56_t4 = BitAnd %span 4294967295
+$f56_t2 = Call 55($f56_t3, $f56_t4)  # _num
+Return $f56_t2
+End 0
+
+# func 57: fatal()
+Func 57
+
+# sys_exit(1)
+$f57_a2 = Add 1 0
+SysExit i64x1 a=$f57_a2 b=0
+# return 0
+Return 0
+End 0
+
+# func 58: option(n)
+Func 58
+local %n = 0
+local %eq = 1
+local %i = 2
+local %sc0 = 3
+local %opt = 4
+local %value = 5
+local %r = 6
+
+# eq = -1
+%eq = -1
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f58_m1 = CmpLt %i %n
+    $f58_m2 = MaskNot $f58_m1
+    BrIf $f58_m2 1
+    # if byte(ARGS_AT + i) == 61 and eq < 0:
+    %sc0 = 0
+    $f58_t5 = Add 8192 %i
+    $f58_u6 = RegionLoad u8x1 0 $f58_t5
+    $f58_t4 = Cast $f58_u6
+    $f58_m7 = CmpEq $f58_t4 61
+    If $f58_m7
+      $f58_m8 = CmpLt %eq 0
+      If $f58_m8
+        %sc0 = 1
+      End
+    End
+    $f58_m9 = CmpEq %sc0 1
+    If $f58_m9
+      # eq = i
+      %eq = %i
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# if eq < 1:
+$f58_m10 = CmpLt %eq 1
+If $f58_m10
+  # _fatal()
+  $f58_v11 = Call 57()  # _fatal
+End
+# opt = _num(ARGS_AT, eq)
+%opt = Call 55(8192, %eq)  # _num
+# value = _num(ARGS_AT + eq + 1, n - eq - 1)
+$f58_t13 = Add 8192 %eq
+$f58_t12 = Add $f58_t13 1
+$f58_t15 = Sub %n %eq
+$f58_t14 = Sub $f58_t15 1
+%value = Call 55($f58_t12, $f58_t14)  # _num
+# r = reactor_config(opt, value)
+%r = Call enzy_reactor::config(%opt, %value)
+# if r != 0:
+$f58_m16 = CmpEq %r 0
+$f58_m17 = MaskNot $f58_m16
+If $f58_m17
+  # _fatal()
+  $f58_v18 = Call 57()  # _fatal
+End
+# return 0
+Return 0
+End 0
+
+# func 59: setup()
+Func 59
+local %argc = 0
+local %n = 1
+local %port = 2
+local %i = 3
+local %m = 4
+local %r = 5
+local %w = 6
+
+# init()
+$f59_v1 = Call enzy_wire::init()
+# auth_init()
+$f59_v2 = Call enzy_auth::init()
+# reactor_init()
+$f59_v3 = Call enzy_reactor::init()
+# _literals()
+$f59_v4 = Call 54()  # _literals
+# auth_add_key(PAIR(TEST_KEY), PAIR(TEST_TENANT), 0)
+$f59_v5 = Call enzy_auth::add_key(648540061718, 743029342212, 0)
+# argc = sys_argc()
+%argc = SysArgc i64x1 a=0 b=0
+# if argc < 1:
+$f59_m6 = CmpLt %argc 1
+If $f59_m6
+  # _fatal()
+  $f59_v7 = Call 57()  # _fatal
+End
+# n = sys_argv(0, ARGS_AT, ARG_MAX)
+$f59_a8 = Add 0 0
+$f59_a9 = Add 8192 0
+$f59_a10 = Add 64 0
+%n = SysArgv i64x1 a=$f59_a8 b=0 c=$f59_a9 d=$f59_a10
+# port = _num(ARGS_AT, n)
+%port = Call 55(8192, %n)  # _num
+# if port < 0:
+$f59_m11 = CmpLt %port 0
+If $f59_m11
+  # _fatal()
+  $f59_v12 = Call 57()  # _fatal
+End
+# i = 1
+%i = 1
+# while i < argc:
+Block
+  Loop proof=1
+    $f59_m13 = CmpLt %i %argc
+    $f59_m14 = MaskNot $f59_m13
+    BrIf $f59_m14 1
+    # m = sys_argv(i, ARGS_AT, ARG_MAX)
+    $f59_a15 = Add %i 0
+    $f59_a16 = Add 8192 0
+    $f59_a17 = Add 64 0
+    %m = SysArgv i64x1 a=$f59_a15 b=0 c=$f59_a16 d=$f59_a17
+    # _option(m)
+    $f59_v18 = Call 58(%m)  # _option
+    # i = i + 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+# r = reactor_listen(2130706433, port)
+%r = Call enzy_reactor::listen(2130706433, %port)
+# if r != 0:
+$f59_m19 = CmpEq %r 0
+$f59_m20 = MaskNot $f59_m19
+If $f59_m20
+  # _fatal()
+  $f59_v21 = Call 57()  # _fatal
+End
+# w = sys_eventfd(0, 2048)
+$f59_a22 = Add 0 0
+$f59_a23 = Add 2048 0
+%w = SysEventfd i64x1 a=$f59_a22 b=$f59_a23
+# if w < 0:
+$f59_m24 = CmpLt %w 0
+If $f59_m24
+  # _fatal()
+  $f59_v25 = Call 57()  # _fatal
+End
+# sap(WAKE, w)
+RegionStore i64x1 5 0 %w
+# r = reactor_register_wakeup_fd(w)
+%r = Call enzy_reactor::register_wakeup_fd(%w)
+# if r != 0:
+$f59_m26 = CmpEq %r 0
+$f59_m27 = MaskNot $f59_m26
+If $f59_m27
+  # _fatal()
+  $f59_v28 = Call 57()  # _fatal
+End
+# return 0
+Return 0
+End 0
+
+# func 60: text(ctx, status, type, body)
+Func 60
+local %ctx = 0
+local %status = 1
+local %type = 2
+local %body = 3
+
+# begin(ctx, status, type)
+$f60_v1 = Call enzy_wire::begin(%ctx, %status, %type)
+# w_raw(ctx, body)
+$f60_v2 = Call enzy_wire::w_raw(%ctx, %body)
+# return reactor_queue_response(ctx)
+$f60_t3 = Call enzy_reactor::queue_response(%ctx)
+Return $f60_t3
+End 0
+
+# func 61: number(ctx, prefix, value)
+Func 61
+local %ctx = 0
+local %prefix = 1
+local %value = 2
+
+# begin(ctx, 200, 1)
+$f61_v1 = Call enzy_wire::begin(%ctx, 200, 1)
+# w_raw(ctx, prefix)
+$f61_v2 = Call enzy_wire::w_raw(%ctx, %prefix)
+# w_i64(ctx, value)
+$f61_v3 = Call enzy_wire::w_i64(%ctx, %value)
+# w_byte(ctx, 125)
+$f61_v4 = Call enzy_wire::w_byte(%ctx, 125)
+# return reactor_queue_response(ctx)
+$f61_t5 = Call enzy_reactor::queue_response(%ctx)
+Return $f61_t5
+End 0
+
+# func 62: error(ctx, status)
+Func 62
+local %ctx = 0
+local %status = 1
+
+# fail(ctx, status)
+$f62_v1 = Call enzy_wire::fail(%ctx, %status)
+# return reactor_queue_response(ctx)
+$f62_t2 = Call enzy_reactor::queue_response(%ctx)
+Return $f62_t2
+End 0
+
+# func 63: big(ctx)
+Func 63
+local %ctx = 0
+local %at = 1
+local %i = 2
+
+# begin(ctx, 200, 2)
+$f63_v1 = Call enzy_wire::begin(%ctx, 200, 2)
+# at = tx_reserve(ctx, BIG)
+%at = Call enzy_wire::tx_reserve(%ctx, 1000000)
+# if at < 0:
+$f63_m2 = CmpLt %at 0
+If $f63_m2
+  # return _error(ctx, 500)
+  $f63_t3 = Call 62(%ctx, 500)  # _error
+  Return $f63_t3
+End
+# for i in range(BIG):
+%i = 0
+Block
+  Loop proof=1
+    $f63_m4 = CmpLt %i 1000000
+    $f63_m5 = MaskNot $f63_m4
+    BrIf $f63_m5 1
+    # setbyte(at + i, 97 + i % 26)
+    $f63_t6 = Add %at %i
+    $f63_t8 = Rem %i 26
+    $f63_t7 = Add 97 $f63_t8
+    $f63_b9 = Cast u8x1 $f63_t7
+    RegionStore u8x1 0 $f63_t6 $f63_b9
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return reactor_queue_response(ctx)
+$f63_t10 = Call enzy_reactor::queue_response(%ctx)
+Return $f63_t10
+End 0
+
+# func 64: stat(ctx)
+Func 64
+local %ctx = 0
+local %k = 1
+local %sep = 2
+local %v = 3
+
+# begin(ctx, 200, 1)
+$f64_v1 = Call enzy_wire::begin(%ctx, 200, 1)
+# for k in range(7):
+%k = 0
+Block
+  Loop proof=1
+    $f64_m2 = CmpLt %k 7
+    $f64_m3 = MaskNot $f64_m2
+    BrIf $f64_m3 1
+    # sep = 44
+    %sep = 44
+    # if k == 0:
+    $f64_m4 = CmpEq %k 0
+    If $f64_m4
+      # sep = 123
+      %sep = 123
+    End
+    # w_byte(ctx, sep)
+    $f64_v5 = Call enzy_wire::w_byte(%ctx, %sep)
+    # w_byte(ctx, 34)
+    $f64_v6 = Call enzy_wire::w_byte(%ctx, 34)
+    # w_byte(ctx, 49 + k)
+    $f64_t8 = Add 49 %k
+    $f64_v7 = Call enzy_wire::w_byte(%ctx, $f64_t8)
+    # w_byte(ctx, 34)
+    $f64_v9 = Call enzy_wire::w_byte(%ctx, 34)
+    # w_byte(ctx, 58)
+    $f64_v10 = Call enzy_wire::w_byte(%ctx, 58)
+    # v = reactor_stat(k + 1)
+    $f64_t11 = Add %k 1
+    %v = Call enzy_reactor::stat($f64_t11)
+    # w_i64(ctx, v)
+    $f64_v12 = Call enzy_wire::w_i64(%ctx, %v)
+    %k = Add %k 1
+    Br 0
+  End
+End
+# w_byte(ctx, 125)
+$f64_v13 = Call enzy_wire::w_byte(%ctx, 125)
+# return reactor_queue_response(ctx)
+$f64_t14 = Call enzy_reactor::queue_response(%ctx)
+Return $f64_t14
+End 0
+
+# func 65: hold(ctx)
+Func 65
+local %ctx = 0
+local %held = 1
+local %t = 2
+
+# held = ap(NHELD)
+%held = RegionLoad i64x1 5 1
+# if held >= 256:
+$f65_m1 = CmpLt %held 256
+$f65_m2 = MaskNot $f65_m1
+If $f65_m2
+  # return _error(ctx, 503)
+  $f65_t3 = Call 62(%ctx, 503)  # _error
+  Return $f65_t3
+End
+# t = reactor_defer(ctx)
+%t = Call enzy_reactor::defer(%ctx)
+# if t < 0:
+$f65_m4 = CmpLt %t 0
+If $f65_m4
+  # return _error(ctx, 500)
+  $f65_t5 = Call 62(%ctx, 500)  # _error
+  Return $f65_t5
+End
+# sap(HELD + held, t)
+$f65_t6 = Add 16 %held
+RegionStore i64x1 5 $f65_t6 %t
+# sap(NHELD, held + 1)
+$f65_t7 = Add %held 1
+RegionStore i64x1 5 1 $f65_t7
+# return 0
+Return 0
+End 0
+
+# func 66: release(ctx)
+Func 66
+local %ctx = 0
+local %held = 1
+local %w = 2
+
+# held = ap(NHELD)
+%held = RegionLoad i64x1 5 1
+# _number(ctx, PAIR(B_RELEASED), held)
+$f66_v1 = Call 61(%ctx, 493921239052, %held)  # _number
+# w = ap(WAKE)
+%w = RegionLoad i64x1 5 0
+# sys_write(w, EVONE_AT, 8)
+$f66_a3 = Add %w 0
+$f66_a4 = Add 8448 0
+$f66_a5 = Add 8 0
+$f66_v2 = SysWrite i64x1 a=$f66_a3 b=0 c=$f66_a4 d=$f66_a5
+# return 0
+Return 0
+End 0
+
+# func 67: answer_held(t)
+Func 67
+local %t = 0
+local %c = 1
+local %src = 2
+local %again = 3
+local %wrong = 4
+local %late = 5
+local %body = 6
+local %sc0 = 7
+local %sent = 8
+local %stale = 9
+local %sc1 = 10
+
+# c = reactor_resume(t)
+%c = Call enzy_reactor::resume(%t)
+# if c == 0:
+$f67_m1 = CmpEq %c 0
+If $f67_m1
+  # src = PAIR(L_GONE)
+  %src = 760209211401
+  # sys_write(2, src >> 32, src & 4294967295)
+  $f67_a3 = Add 2 0
+  $f67_t4 = ShrU %src 32
+  $f67_t5 = BitAnd %src 4294967295
+  $f67_v2 = SysWrite i64x1 a=$f67_a3 b=0 c=$f67_t4 d=$f67_t5
+  # return 0
+  Return 0
+End
+# again = reactor_resume(t)
+%again = Call enzy_reactor::resume(%t)
+# wrong = reactor_queue_response(c + 1)
+$f67_t6 = Add %c 1
+%wrong = Call enzy_reactor::queue_response($f67_t6)
+# late = reactor_defer(c + 256 * 200)
+$f67_t7 = Add %c 51200
+%late = Call enzy_reactor::defer($f67_t7)
+# body = PAIR(B_HELD)
+%body = 382252089357
+# if again != 0 or wrong != -1 or late != -1:
+%sc0 = 1
+$f67_m9 = CmpEq %again 0
+$f67_m10 = MaskNot $f67_m9
+$f67_m11 = MaskNot $f67_m10
+If $f67_m11
+  $f67_m12 = CmpEq %wrong -1
+  $f67_m13 = MaskNot $f67_m12
+  $f67_m14 = MaskNot $f67_m13
+  If $f67_m14
+    $f67_m15 = CmpEq %late -1
+    $f67_m16 = MaskNot $f67_m15
+    $f67_m17 = MaskNot $f67_m16
+    If $f67_m17
+      %sc0 = 0
+    End
+  End
+End
+$f67_m18 = CmpEq %sc0 1
+If $f67_m18
+  # body = PAIR(B_BAD)
+  %body = 588410519566
+End
+# _text(c, 200, 1, body)
+$f67_v19 = Call 60(%c, 200, 1, %body)  # _text
+# sent = reactor_queue_response(c)
+%sent = Call enzy_reactor::queue_response(%c)
+# stale = reactor_defer(c)
+%stale = Call enzy_reactor::defer(%c)
+# if sent != -1 or stale != -1:
+%sc1 = 1
+$f67_m21 = CmpEq %sent -1
+$f67_m22 = MaskNot $f67_m21
+$f67_m23 = MaskNot $f67_m22
+If $f67_m23
+  $f67_m24 = CmpEq %stale -1
+  $f67_m25 = MaskNot $f67_m24
+  $f67_m26 = MaskNot $f67_m25
+  If $f67_m26
+    %sc1 = 0
+  End
+End
+$f67_m27 = CmpEq %sc1 1
+If $f67_m27
+  # _fatal()
+  $f67_v28 = Call 57()  # _fatal
+End
+# return 0
+Return 0
+End 0
+
+# func 68: wake()
+Func 68
+local %held = 0
+local %i = 1
+local %t = 2
+
+# held = ap(NHELD)
+%held = RegionLoad i64x1 5 1
+# sap(NHELD, 0)
+RegionStore i64x1 5 1 0
+# for i in range(held):
+%i = 0
+Block
+  Loop proof=1
+    $f68_m1 = CmpLt %i %held
+    $f68_m2 = MaskNot $f68_m1
+    BrIf $f68_m2 1
+    # t = ap(HELD + i)
+    $f68_t3 = Add 16 %i
+    %t = RegionLoad i64x1 5 $f68_t3
+    # _answer_held(t)
+    $f68_v4 = Call 67(%t)  # _answer_held
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 69: fds(ctx)
+Func 69
+local %ctx = 0
+local %q = 1
+local %n = 2
+local %have = 3
+local %i = 4
+local %fd = 5
+local %k = 6
+local %sc0 = 7
+local %e = 8
+
+# q = query(ctx, PAIR(Q_N))
+%q = Call enzy_wire::query(%ctx, 322122547201)
+# n = _span_num(q)
+%n = Call 56(%q)  # _span_num
+# if n < 0:
+$f69_m1 = CmpLt %n 0
+If $f69_m1
+  # return _error(ctx, 400)
+  $f69_t2 = Call 62(%ctx, 400)  # _error
+  Return $f69_t2
+End
+# have = ap(NFDS)
+%have = RegionLoad i64x1 5 2
+# if n == 0:
+$f69_m3 = CmpEq %n 0
+If $f69_m3
+  # for i in range(have):
+  %i = 0
+  Block
+    Loop proof=1
+      $f69_m4 = CmpLt %i %have
+      $f69_m5 = MaskNot $f69_m4
+      BrIf $f69_m5 1
+      # fd = ap(FDS + i)
+      $f69_t6 = Add 512 %i
+      %fd = RegionLoad i64x1 5 $f69_t6
+      # sys_close(fd)
+      $f69_a8 = Add %fd 0
+      $f69_v7 = SysClose i64x1 a=$f69_a8 b=0
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  # have = 0
+  %have = 0
+End
+# k = 0
+%k = 0
+# while k < n and have < MAXFDS:
+Block
+  Loop proof=1
+    %sc0 = 0
+    $f69_m10 = CmpLt %k %n
+    If $f69_m10
+      $f69_m11 = CmpLt %have 1100
+      If $f69_m11
+        %sc0 = 1
+      End
+    End
+    $f69_m12 = CmpEq %sc0 1
+    $f69_m13 = MaskNot $f69_m12
+    BrIf $f69_m13 1
+    # e = sys_eventfd(0, 2048)
+    $f69_a14 = Add 0 0
+    $f69_a15 = Add 2048 0
+    %e = SysEventfd i64x1 a=$f69_a14 b=$f69_a15
+    # if e < 0:
+    $f69_m16 = CmpLt %e 0
+    If $f69_m16
+      # break
+      Br 2
+    End
+    # sap(FDS + have, e)
+    $f69_t17 = Add 512 %have
+    RegionStore i64x1 5 $f69_t17 %e
+    # have = have + 1
+    %have = Add %have 1
+    # k = k + 1
+    %k = Add %k 1
+    Br 0
+  End
+End
+# sap(NFDS, have)
+RegionStore i64x1 5 2 %have
+# return _number(ctx, PAIR(B_OPEN), have)
+$f69_t18 = Call 61(%ctx, 459561500680, %have)  # _number
+Return $f69_t18
+End 0
+
+# func 70: keyed(ctx, limited)
+Func 70
+local %ctx = 0
+local %limited = 1
+local %cred = 2
+local %status = 3
+local %now = 4
+local %wait = 5
+local %tenant = 6
+
+# auth_clear()
+$f70_v1 = Call enzy_auth::clear()
+# cred = known(ctx, 3)
+%cred = Call enzy_wire::known(%ctx, 3)
+# status = auth_check_api_key(cred)
+%status = Call enzy_auth::check_api_key(%cred)
+# if status != 0:
+$f70_m2 = CmpEq %status 0
+$f70_m3 = MaskNot $f70_m2
+If $f70_m3
+  # return _error(ctx, status)
+  $f70_t4 = Call 62(%ctx, %status)  # _error
+  Return $f70_t4
+End
+# if limited == 1:
+$f70_m5 = CmpEq %limited 1
+If $f70_m5
+  # now = reactor_now_ms()
+  %now = Call enzy_reactor::now_ms()
+  # wait = auth_rate_limit(5, 5, 60000, now)
+  %wait = Call enzy_auth::rate_limit(5, 5, 60000, %now)
+  # if wait > 0:
+  $f70_m6 = CmpGt %wait 0
+  If $f70_m6
+    # fail(ctx, 429)
+    $f70_v7 = Call enzy_wire::fail(%ctx, 429)
+    # retry_after(ctx, wait)
+    $f70_v8 = Call enzy_wire::retry_after(%ctx, %wait)
+    # return reactor_queue_response(ctx)
+    $f70_t9 = Call enzy_reactor::queue_response(%ctx)
+    Return $f70_t9
+  End
+  # return _text(ctx, 200, 1, PAIR(B_TRUE))
+  $f70_t10 = Call 60(%ctx, 200, 1, 335007449099)  # _text
+  Return $f70_t10
+End
+# tenant = auth_tenant()
+%tenant = Call enzy_auth::tenant()
+# begin(ctx, 200, 1)
+$f70_v11 = Call enzy_wire::begin(%ctx, 200, 1)
+# w_raw(ctx, PAIR(B_TENANT))
+$f70_v12 = Call enzy_wire::w_raw(%ctx, 545460846602)
+# w_str(ctx, tenant)
+$f70_v13 = Call enzy_wire::w_str(%ctx, %tenant)
+# w_byte(ctx, 125)
+$f70_v14 = Call enzy_wire::w_byte(%ctx, 125)
+# return reactor_queue_response(ctx)
+$f70_t15 = Call enzy_reactor::queue_response(%ctx)
+Return $f70_t15
+End 0
+
+# func 71: is(ctx, literal)
+Func 71
+local %ctx = 0
+local %literal = 1
+
+# return path_eq(ctx, literal)
+$f71_t1 = Call enzy_wire::path_eq(%ctx, %literal)
+Return $f71_t1
+End 0
+
+# func 72: get(ctx)
+Func 72
+local %ctx = 0
+local %q = 1
+
+# if _is(ctx, PAIR(K_HEALTH)) == 1:
+$f72_t1 = Call 71(%ctx, 7)  # _is
+$f72_m2 = CmpEq $f72_t1 1
+If $f72_m2
+  # return _text(ctx, 200, 2, PAIR(B_OK))
+  $f72_t3 = Call 60(%ctx, 200, 2, 326417514498)  # _text
+  Return $f72_t3
+End
+# if _is(ctx, PAIR(K_READY)) == 1:
+$f72_t4 = Call 71(%ctx, 30064771078)  # _is
+$f72_m5 = CmpEq $f72_t4 1
+If $f72_m5
+  # q = query(ctx, PAIR(Q_RELEASE))
+  %q = Call enzy_wire::query(%ctx, 292057776135)
+  # if q >= 0:
+  $f72_m6 = CmpLt %q 0
+  $f72_m7 = MaskNot $f72_m6
+  If $f72_m7
+    # return _release(ctx)
+    $f72_t8 = Call 66(%ctx)  # _release
+    Return $f72_t8
+  End
+  # return _text(ctx, 200, 2, PAIR(B_OK))
+  $f72_t9 = Call 60(%ctx, 200, 2, 326417514498)  # _text
+  Return $f72_t9
+End
+# if _is(ctx, PAIR(K_PLAIN)) == 1:
+$f72_t10 = Call 71(%ctx, 55834574854)  # _is
+$f72_m11 = CmpEq $f72_t10 1
+If $f72_m11
+  # return _text(ctx, 200, 1, PAIR(B_TRUE))
+  $f72_t12 = Call 60(%ctx, 200, 1, 335007449099)  # _text
+  Return $f72_t12
+End
+# if _is(ctx, PAIR(K_BIG)) == 1:
+$f72_t13 = Call 71(%ctx, 81604378628)  # _is
+$f72_m14 = CmpEq $f72_t13 1
+If $f72_m14
+  # return _big(ctx)
+  $f72_t15 = Call 63(%ctx)  # _big
+  Return $f72_t15
+End
+# if _is(ctx, PAIR(K_HOLD)) == 1:
+$f72_t16 = Call 71(%ctx, 120259084293)  # _is
+$f72_m17 = CmpEq $f72_t16 1
+If $f72_m17
+  # return _hold(ctx)
+  $f72_t18 = Call 65(%ctx)  # _hold
+  Return $f72_t18
+End
+# if _is(ctx, PAIR(K_STAT)) == 1:
+$f72_t19 = Call 71(%ctx, 158913789957)  # _is
+$f72_m20 = CmpEq $f72_t19 1
+If $f72_m20
+  # return _stat(ctx)
+  $f72_t21 = Call 64(%ctx)  # _stat
+  Return $f72_t21
+End
+# if _is(ctx, PAIR(K_FORGET)) == 1:
+$f72_t22 = Call 71(%ctx, 180388626439)  # _is
+$f72_m23 = CmpEq $f72_t22 1
+If $f72_m23
+  # return 0
+  Return 0
+End
+# return _other(ctx)
+$f72_t24 = Call 73(%ctx)  # _other
+Return $f72_t24
+End 0
+
+# func 73: other(ctx)
+Func 73
+local %ctx = 0
+local %count = 1
+local %seg = 2
+local %n = 3
+
+# if _is(ctx, PAIR(K_PRIVATE)) == 1:
+$f73_t1 = Call 71(%ctx, 210453397512)  # _is
+$f73_m2 = CmpEq $f73_t1 1
+If $f73_m2
+  # return _keyed(ctx, 0)
+  $f73_t3 = Call 70(%ctx, 0)  # _keyed
+  Return $f73_t3
+End
+# if _is(ctx, PAIR(K_LIMITED)) == 1:
+$f73_t4 = Call 71(%ctx, 244813135880)  # _is
+$f73_m5 = CmpEq $f73_t4 1
+If $f73_m5
+  # return _keyed(ctx, 1)
+  $f73_t6 = Call 70(%ctx, 1)  # _keyed
+  Return $f73_t6
+End
+# count = segments(ctx)
+%count = Call enzy_wire::segments(%ctx)
+# if count == 2:
+$f73_m7 = CmpEq %count 2
+If $f73_m7
+  # if seg_eq(ctx, 0, PAIR(K_NUM)) == 1:
+  $f73_t8 = Call enzy_wire::seg_eq(%ctx, 0, 279172874243)
+  $f73_m9 = CmpEq $f73_t8 1
+  If $f73_m9
+    # seg = segment(ctx, 1)
+    %seg = Call enzy_wire::segment(%ctx, 1)
+    # n = _span_num(seg)
+    %n = Call 56(%seg)  # _span_num
+    # if n >= 0:
+    $f73_m10 = CmpLt %n 0
+    $f73_m11 = MaskNot $f73_m10
+    If $f73_m11
+      # return _number(ctx, PAIR(B_NUM), n)
+      $f73_t12 = Call 61(%ctx, 438086664197, %n)  # _number
+      Return $f73_t12
+    End
+  End
+End
+# return _error(ctx, 404)
+$f73_t13 = Call 62(%ctx, 404)  # _error
+Return $f73_t13
+End 0
+
+# func 74: handle(ctx)
+Func 74
+local %ctx = 0
+local %m = 1
+local %sc0 = 2
+local %body = 3
+
+# m = meta(ctx)
+%m = RegionLoad i64x1 1 %ctx
+# if m == 1 or m == 2:
+%sc0 = 1
+$f74_m2 = CmpEq %m 1
+$f74_m3 = MaskNot $f74_m2
+If $f74_m3
+  $f74_m4 = CmpEq %m 2
+  $f74_m5 = MaskNot $f74_m4
+  If $f74_m5
+    %sc0 = 0
+  End
+End
+$f74_m6 = CmpEq %sc0 1
+If $f74_m6
+  # return _get(ctx)
+  $f74_t7 = Call 72(%ctx)  # _get
+  Return $f74_t7
+End
+# if m == 3:
+$f74_m8 = CmpEq %m 3
+If $f74_m8
+  # if _is(ctx, PAIR(K_ECHO)) == 1:
+  $f74_t9 = Call 71(%ctx, 98784247813)  # _is
+  $f74_m10 = CmpEq $f74_t9 1
+  If $f74_m10
+    # body = meta(ctx + 3)
+    $f74_t11 = Add %ctx 3
+    %body = RegionLoad i64x1 1 $f74_t11
+    # return _text(ctx, 200, 0, body)
+    $f74_t12 = Call 60(%ctx, 200, 0, %body)  # _text
+    Return $f74_t12
+  End
+  # if _is(ctx, PAIR(K_FDS)) == 1:
+  $f74_t13 = Call 71(%ctx, 141733920772)  # _is
+  $f74_m14 = CmpEq $f74_t13 1
+  If $f74_m14
+    # return _fds(ctx)
+    $f74_t15 = Call 69(%ctx)  # _fds
+    Return $f74_t15
+  End
+End
+# return _error(ctx, 404)
+$f74_t16 = Call 62(%ctx, 404)  # _error
+Return $f74_t16
+End 0
+
+# main()
+Func app::main
+local %e = 0
+
+# region_new(5, 64, 4096)
+RegionNew i64x1 5 4096
+# _setup()
+$f75_v1 = Call 59()  # _setup
+# while FOREVER:
+Block
+  Loop
+    # e = reactor_next_event()
+    %e = Call enzy_reactor::next_event()
+    # if e > 0:
+    $f75_m2 = CmpGt %e 0
+    If $f75_m2
+      # _handle(e)
+      $f75_v3 = Call 74(%e)  # _handle
+    Else
+      # elif e == -1:
+      $f75_m4 = CmpEq %e -1
+      If $f75_m4
+        # _wake()
+        $f75_v5 = Call 68()  # _wake
+      Else
+        # elif e < -1:
+        $f75_m6 = CmpLt %e -1
+        If $f75_m6
+          # _fatal()
+          $f75_v7 = Call 57()  # _fatal
+        End
+      End
+    End
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
