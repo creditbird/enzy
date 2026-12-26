@@ -8,7 +8,7 @@ const ENZY_VER_MAJOR = 0
 const ENZY_VER_MINOR = 1
 const ENZY_VER_PATCH = 0
 const ENZY_MAX_FRAMEWORK_REGIONS = 5
-const ENZY_DEFAULT_SLOTS = 256
+const ENZY_DEFAULT_SLOTS = 128
 
 export func enzy::version_packed 0
 export func enzy::max_framework_regions 1
@@ -35,7 +35,7 @@ Func enzy::max_framework_regions
 $r = ConstI64 ENZY_MAX_FRAMEWORK_REGIONS
 End $r
 
-# func 2: default pull-reactor connection slab slots (256)
+# func 2: default pull-reactor connection slab slots (128)
 Func enzy::default_slots
 $s = ConstI64 ENZY_DEFAULT_SLOTS
 End $s

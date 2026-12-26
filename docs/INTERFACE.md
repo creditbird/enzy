@@ -1,0 +1,164 @@
+# Runtime interface (v0.1)
+
+The three runtime modules and every app or generated entry module agree on this file. A pull request that changes a name, a signature, a region or a constant changes this file too.
+
+## Shape
+
+The app owns the loop and pulls events. The framework never calls app code: a Rul library cannot call back into a function that touches regions it does not know about.
+
+```
+init wire, auth, reactor  ->  config, add_key, ...  ->  listen
+loop:
+  e = enzy_reactor::next_event()
+  e > 0   handle the request, then enzy_reactor::queue_response(e)
+  e == 0  idle turn, free for housekeeping
+  e == -1 the wakeup descriptor fired: resume deferred requests
+  e < -1  fatal, exit
+```
+
+A request that is neither answered nor deferred before the next call to `next_event` is answered with 500 by the reactor.
+
+## Regions
+
+Five regions in total, all `plain` with `lo=0`. An importer declares the same element type and length.
+
+| Region | Element | Length | Owner |
+|---|---|---|---|
+| `enzy.buf` | u8 | 204472320 | `enzy_wire` |
+| `enzy.meta` | i64 | 65536 | `enzy_wire` |
+| `enzy.auth` | i64 | 65536 | `enzy_auth` |
+| `enzy.slots` | i64 | 4096 | `enzy_reactor` |
+| `enzy.events` | i64 | 1024 | `enzy_reactor` |
+
+Every function declares the full region set of its module, `Owned -> Owned`, whether or not it touches all of it: `enzy_wire` {buf, meta}, `enzy_auth` {buf, auth}, `enzy_reactor` {buf, meta, slots, events}. An importer can therefore write its `func_region_effect` lines without reading the implementation.
+
+## Conventions
+
+- All parameters and results are `i64` unless marked `f64`. No function takes more than four parameters.
+- **span**: a byte range of `enzy.buf` in one `i64`, `(offset << 32) | length`. Never negative, so negative results are free for "absent" and errors. The framework keeps the span, not a copy, of every name or tenant that is registered at start-up, so that text must stay in the static area.
+- `config` returns `-1` for an unknown option or a value out of range and changes nothing.
+- **ctx**: the handle of one request, returned by `next_event`. It is the index of the request's block in `enzy.meta`: `1024 + slot * 256`, with `slot` in `0..128`.
+
+`enzy.buf` layout:
+
+| Range | Use |
+|---|---|
+| `0 .. 851968` | App static area, written once after `init`: literals, tenant ids, header names |
+| `851968 .. 983040` | Static area of the code that `enzy` generates |
+| `983040 .. 1048576` | Framework scratch, never kept from one call to the next |
+| `1048576 + slot * 1589248`, first 524288 bytes | Request bytes as received; chunked bodies are decoded in place |
+| same slot, next 16384 bytes | Decoded path segments and query values |
+| same slot, next 1048576 bytes | Response: headers up to 4096, then the body |
+
+Everything a request owns lives in its slot, so its spans stay valid until `queue_response`, also after `defer`.
+
+Pages are committed on first use. The reactor hands out the lowest free slot first, so an idle server stays small.
+
+Fields an app may read with `RegionLoad` from `enzy.meta` at `ctx + n`; everything else in the block is private:
+
+| n | Field |
+|---|---|
+| 0 | Method: `1` GET, `2` HEAD, `3` POST, `4` PUT, `5` PATCH, `6` DELETE, `7` OPTIONS, `0` other |
+| 1 | Raw path, span |
+| 2 | Raw query without `?`, span, length 0 if none |
+| 3 | Body after chunked decoding, span |
+| 4 | Keep-alive, `1` or `0` |
+| 5 | HTTP version, `10` or `11` |
+| 6 | Response status |
+| 7 | Free for the app, zeroed for every request |
+
+## Limits
+
+| What | Limit | Answer beyond it |
+|---|---|---|
+| Request line and headers together | 16384 bytes | 431 |
+| Request target | 8192 bytes | 414 |
+| Headers | 64 | 431 |
+| Query parameters | 32 | 400 |
+| Body, after decoding | 507904 bytes | 413 |
+| Response body | 1044480 bytes | 500 |
+
+## enzy_wire (`cap 0x0`)
+
+| Function | Returns | Meaning |
+|---|---|---|
+| `init()` | 0 | Creates `enzy.buf` and `enzy.meta` and loads defaults. Must run before any other call and before the app writes to its static area. |
+| `config(opt, value)` | 0 / -1 | `1` max body bytes (default and ceiling 507904). |
+| `tick(now_s)` | 0 | Reactor only. Refreshes the `Date` header, which is rebuilt once per second. |
+| `reset(ctx, rx_off)` | 0 | Reactor only. Starts a new request at `rx_off`. |
+| `feed(ctx, n)` | code | Reactor only. `n` new bytes were appended after the ones already seen. `0` need more, `1` request complete, `2` headers complete and the client waits for `100 Continue` (returned once), negative: `-status` to answer with before closing. A request that started at offset 0 of the slot and filled its 524288 bytes without being complete gets `-413`; one that started later gets `0`, and the reactor moves it to the front before reading more. |
+| `consumed(ctx)` | bytes | Reactor only. Raw bytes used by the completed request; the next pipelined request starts there. |
+| `interim()` | span | Reactor only. The bytes `HTTP/1.1 100 Continue\r\n\r\n`. |
+| `finish(ctx)` | span | Reactor only. Back-fills status line, headers and `Content-Length`; returns everything to send. |
+| `path_eq(ctx, literal)` | 1 / 0 | Whole raw path equals `literal`. |
+| `segments(ctx)` | count | Number of path segments. Empty ones count: `/` has 0, `/a` has 1, `/a/` has 2 and the last is empty. `17` when there are more than 16. The split happens before percent-decoding, so `%2F` never splits. |
+| `segment(ctx, index)` | span / -1 | Decoded segment. This is how `:param` values are read. |
+| `seg_eq(ctx, index, literal)` | 1 / 0 | Decoded segment equals `literal`. |
+| `query(ctx, name)` | span / -1 / -2 | Decoded value of a query parameter (`%xx`, and `+` is a space), zero-length if it has none. `-1` absent, `-2` present more than once. Repeating a lookup gives the same answer. |
+| `header(ctx, name)` | span / -1 / -2 | Case-insensitive header lookup, surrounding whitespace trimmed. Same `-1` / `-2` rule. |
+| `known(ctx, id)` | span / -1 / -2 | Header recorded while parsing: `1` Authorization, `2` Content-Type, `3` X-API-Key, `4` Idempotency-Key, `5` X-Request-Id, `6` If-None-Match, `7` Origin, `8` Accept. |
+| `begin(ctx, status, type)` | 0 | Starts a response, dropping anything written before. `type`: `0` none, `1` JSON, `2` plain text, `3` HTML (all UTF-8). |
+| `resp_header(ctx, name, value)` | 0 / -1 | Adds a header after `begin` or `fail`. `-1` if it contains CR, LF or NUL, does not fit, or is `Content-Length`, `Transfer-Encoding`, `Connection` or `Date`. |
+| `retry_after(ctx, seconds)` | 0 | Adds `Retry-After`. |
+| `w_raw(ctx, bytes)` | 0 / -1 | Appends bytes as they are. |
+| `w_byte(ctx, byte)` | 0 / -1 | Appends one byte. |
+| `w_str(ctx, text)` | 0 / -1 | Appends a quoted, escaped JSON string (RFC 8259). Invalid UTF-8 becomes U+FFFD. |
+| `w_i64(ctx, value)` | 0 / -1 | Appends a decimal integer, including the minimum i64. |
+| `w_f64(ctx, value:f64)` | 0 / -1 | Appends the shortest JSON number that reads back to the same f64. NaN and infinities become `null`. |
+| `w_bool(ctx, value)` | 0 / -1 | Appends `true` or `false`. |
+| `w_null(ctx)` | 0 / -1 | Appends `null`. |
+| `tx_reserve(ctx, n)` | off / -1 | Reserves `n` body bytes and returns their offset, so an app can copy straight from its own region. |
+| `tx_escape(ctx, n)` | 0 / -1 | Turns the last `n` body bytes into a quoted, escaped JSON string in place. |
+| `fail(ctx, status)` | 0 | Replaces the response with the standard error envelope for `status`. |
+| `fail_with(ctx, status, code, message)` | 0 | Same envelope with an app-chosen code and message. |
+
+If a write does not fit, it returns `-1` and the response is marked as broken: `finish` then sends a 500 envelope instead of a truncated body. `HEAD` gets the headers of the full response and no body; 1xx, 204 and 304 never carry one.
+
+Error envelope: `{"error":{"code":"not_found","message":"Not found"}}`.
+
+## enzy_auth (`cap 0x0`)
+
+| Function | Returns | Meaning |
+|---|---|---|
+| `init()` | 0 | Creates `enzy.auth`. With nothing configured every check answers 401. |
+| `config(opt, value)` | 0 / -1 | `1` allowed clock skew in seconds for signed tokens (default 30, `0..=300`). |
+| `add_scope(name)` | bit / -1 | Registers a scope name and returns its bit, `0..=62`. A name registered before returns the same bit. |
+| `add_key(key, tenant, scopes)` | id / -1 | Stores the SHA-256 of a static key with its tenant and scope mask, then zeroes the key bytes in `enzy.buf`. `-1`: empty, shorter than 16 bytes, duplicate, or table full (256). |
+| `add_secret(secret)` | id / -1 | Adds an HMAC secret for signed tokens (at most 4, for rotation), keeps only the derived hash state and zeroes the bytes. `-1` below 32 bytes. |
+| `clear()` | 0 | Forgets the current identity. Call it first for every request. |
+| `check_api_key(credential)` | 0 / 401 | Raw key, as sent in `X-API-Key`. |
+| `check_bearer(credential)` | 0 / 401 | `Authorization` value holding a static key. |
+| `check_hmac(credential, now_s)` | 0 / 401 | `Authorization` value holding a JWT. Only `alg` HS256. Requires `exp` and `tenant_id`; honours `nbf`; reads `scope` as space-separated names. On success the token text is overwritten with its decoded payload. |
+| `authorize(required_scopes)` | 0 / 403 | Every required bit must be present. 403 when nobody is authenticated. |
+| `rate_limit(rule, limit, window_ms, now_ms)` | 0 / seconds | Sliding window for the current identity. The low 2 bits of `rule` pick the key: `1` credential, `2` tenant; the other bits are the app's rule number. A positive result is the `Retry-After` value for a 429. `limit` is `1..=1000000`, `window_ms` is `1000..=3600000`. Refuses when an argument is out of range, nobody is authenticated or every bucket is in use. |
+| `tenant()` | span / -1 | Tenant of the current identity. |
+| `scopes()` | mask | Scopes of the current identity, `0` if none. |
+| `identity()` | i64 | Stable non-reversible number for logs, `0` if none; also the key of the credential bucket in `rate_limit`. For a static key it comes from the key's hash, for a signed token from `tenant_id` and `sub`, or from the whole token when there is no `sub`. |
+
+The module keeps one current identity because one request is handled at a time; a failed check clears it. It does not survive `defer`: copy what the rest of the work needs before deferring. A negative credential, meaning absent or repeated, is a 401, so the result of `known` can be passed straight in. Raw keys and secrets are never stored. Digests are compared in constant time against every entry, with no early exit.
+
+## enzy_reactor (`cap NET|CLOCK|DIVERGE`)
+
+| Function | Returns | Meaning |
+|---|---|---|
+| `init()` | 0 | Creates `enzy.slots` and `enzy.events` and loads defaults. Runs after `enzy_wire::init`. |
+| `config(opt, value)` | 0 / -1 | `1` header deadline ms (5000), `2` body deadline ms (30000), `3` idle keep-alive ms (60000), `4` write stall ms (30000), `5` pipelined requests per connection per turn (16, `1..=16`), `6` longest wait inside `next_event` ms (1000). |
+| `listen(ipv4, port)` | 0 / -errno | `ipv4` is an integer: `0x7F000001` is 127.0.0.1. |
+| `next_event()` | event | `> 0` a `ctx` with a complete request, `0` idle turn, `-1` the wakeup descriptor fired, `< -1` fatal `-errno`. |
+| `queue_response(ctx)` | 0 / -1 | Sends without blocking; the rest leaves when the socket is writable. `-1` if the client is gone. |
+| `defer(ctx)` | ticket | Keeps the request open while other work runs. Its slot is not reused until `resume`. The ticket is always positive. |
+| `resume(ticket)` | ctx / 0 | `0` if the client left or the ticket is stale; then there is nothing to send. Otherwise answer with `queue_response` as usual. |
+| `register_wakeup_fd(fd)` | 0 / -errno | Watches one eventfd owned by the app. The reactor drains it before returning `-1`. |
+| `now_ms()` | ms | Monotonic clock, read once per turn. |
+| `now_s()` | s | Wall clock in Unix seconds, read once per turn. |
+| `stat(id)` | i64 | `1` open connections, `2` accepted, `3` refused with 503, `4` evicted idle, `5` evicted incomplete, `6` times the listener paused, `7` deferred now. `-1` for an unknown id. |
+
+128 connection slots: 126 general and 2 reserved for `GET /health` and `GET /ready`.
+
+## Linking
+
+```
+rul link src/wire/enzy_wire.rul src/auth/enzy_auth.rul src/reactor/enzy_reactor.rul app.rul -o app.rl --entry app::main
+```
+
+An app that has no use for `enzy_auth` leaves it out and saves its region.

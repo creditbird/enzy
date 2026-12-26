@@ -1,0 +1,620 @@
+# link: src/wire/enzy_wire.rul tests/wire/read_test.rul
+# Requests parse to the same result whether they arrive at once, cut in two at
+# any position, or one byte at a time. Returns 0; traps (Div 1 0) on mismatch.
+
+cap 0x0
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+
+import func enzy_wire::init 0
+import func enzy_wire::config 1
+import func enzy_wire::tick 2
+import func enzy_wire::reset 3
+import func enzy_wire::feed 4
+import func enzy_wire::consumed 5
+import func enzy_wire::interim 6
+import func enzy_wire::finish 7
+import func enzy_wire::path_eq 8
+import func enzy_wire::segments 9
+import func enzy_wire::segment 10
+import func enzy_wire::seg_eq 11
+import func enzy_wire::query 12
+import func enzy_wire::header 13
+import func enzy_wire::known 14
+import func enzy_wire::begin 15
+import func enzy_wire::resp_header 16
+import func enzy_wire::retry_after 17
+import func enzy_wire::w_raw 18
+import func enzy_wire::w_byte 19
+import func enzy_wire::w_str 20
+import func enzy_wire::w_i64 21
+import func enzy_wire::w_f64 22
+import func enzy_wire::w_bool 23
+import func enzy_wire::w_null 24
+import func enzy_wire::tx_reserve 25
+import func enzy_wire::tx_escape 26
+import func enzy_wire::fail 27
+import func enzy_wire::fail_with 28
+export func test::main 40
+
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=16 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=17 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=18 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=2 hi=i64,f64 witness=i64
+proof auto rule=func_sig target=23 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=28 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=29 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=33 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=35 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=36 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=37 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=38 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=39 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=40 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=1 pre=owned post=owned
+func_region_effect func=1 slots=0..=1 pre=owned post=owned
+func_region_effect func=2 slots=0..=1 pre=owned post=owned
+func_region_effect func=3 slots=0..=1 pre=owned post=owned
+func_region_effect func=4 slots=0..=1 pre=owned post=owned
+func_region_effect func=5 slots=0..=1 pre=owned post=owned
+func_region_effect func=6 slots=0..=1 pre=owned post=owned
+func_region_effect func=7 slots=0..=1 pre=owned post=owned
+func_region_effect func=8 slots=0..=1 pre=owned post=owned
+func_region_effect func=9 slots=0..=1 pre=owned post=owned
+func_region_effect func=10 slots=0..=1 pre=owned post=owned
+func_region_effect func=11 slots=0..=1 pre=owned post=owned
+func_region_effect func=12 slots=0..=1 pre=owned post=owned
+func_region_effect func=13 slots=0..=1 pre=owned post=owned
+func_region_effect func=14 slots=0..=1 pre=owned post=owned
+func_region_effect func=15 slots=0..=1 pre=owned post=owned
+func_region_effect func=16 slots=0..=1 pre=owned post=owned
+func_region_effect func=17 slots=0..=1 pre=owned post=owned
+func_region_effect func=18 slots=0..=1 pre=owned post=owned
+func_region_effect func=19 slots=0..=1 pre=owned post=owned
+func_region_effect func=20 slots=0..=1 pre=owned post=owned
+func_region_effect func=21 slots=0..=1 pre=owned post=owned
+func_region_effect func=22 slots=0..=1 pre=owned post=owned
+func_region_effect func=23 slots=0..=1 pre=owned post=owned
+func_region_effect func=24 slots=0..=1 pre=owned post=owned
+func_region_effect func=25 slots=0..=1 pre=owned post=owned
+func_region_effect func=26 slots=0..=1 pre=owned post=owned
+func_region_effect func=27 slots=0..=1 pre=owned post=owned
+func_region_effect func=28 slots=0..=1 pre=owned post=owned
+func_region_effect func=29 slots=0..=1 pre=owned post=owned
+func_region_effect func=30 slots=0..=1 pre=owned post=owned
+func_region_effect func=31 slots=0..=1 pre=owned post=owned
+func_region_effect func=32 slots=0..=1 pre=owned post=owned
+func_region_effect func=33 slots=0..=1 pre=owned post=owned
+func_region_effect func=34 slots=0..=1 pre=owned post=owned
+func_region_effect func=35 slots=0..=1 pre=owned post=owned
+func_region_effect func=36 slots=0..=1 pre=owned post=owned
+func_region_effect func=37 slots=0..=1 pre=owned post=owned
+func_region_effect func=38 slots=0..=1 pre=owned post=owned
+func_region_effect func=39 slots=0..=1 pre=owned post=owned
+func_region_effect func=40 slots=0..=1 pre=owned post=owned
+
+data seg 0 {
+  R_GET = hex "474554202f75736572732f61253230623f783d3126793d25343120485454502f312e310d0a486f73743a20680d0a417574686f72697a6174696f6e3a2042656172657220740d0a0d0a"
+  W_GET = hex "312031312031202f75736572732f61253230627c783d3126793d2534317c7c373320303b"
+  R_POST = hex "504f5354202f7020485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f20776f726c64"
+  W_POST = hex "332031312031202f707c7c68656c6c6f20776f726c647c363020303b"
+  R_CHUNK = hex "504f5354202f6320485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a363b613d313b623d2271220d0a68656c6c6f200d0a350d0a776f726c640d0a300d0a582d53756d3a20310d0a0d0a"
+  W_CHUNK = hex "332031312031202f637c7c68656c6c6f20776f726c647c31303320303b"
+  R_PIPE = hex "474554202f3120485454502f312e310d0a486f73743a20680d0a0d0a504f5354202f3220485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a320d0a61620d0a300d0a0d0a505554202f3320485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20320d0a0d0a7a7a44454c455445202f3420485454502f312e310d0a486f73743a20680d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+  W_PIPE = hex "312031312031202f317c7c7c323820303b332031312031202f327c7c61627c363920303b342031312031202f337c7c7a7a7c343920303b362031312030202f347c7c7c353020303b"
+  R_EXPECT = hex "5041544348202f6520485454502f312e310d0a486f73743a20680d0a4578706563743a203130302d636f6e74696e75650d0a436f6e74656e742d4c656e6774683a20350d0a0d0a626f647921"
+  W_EXPECT = hex "352031312031202f657c7c626f6479217c373620313b"
+  R_ABS = hex "47455420687474703a2f2f6578616d706c652e636f6d3a38302f782f793f713d3120485454502f312e310d0a486f73743a20680d0a0d0a"
+  W_ABS = hex "312031312031202f782f797c713d317c7c353520303b"
+  R_BARE = hex "484541442068747470733a2f2f6578616d706c652e636f6d20485454502f312e310d0a486f73743a20680d0a0d0a"
+  W_BARE = hex "322031312031202f7c7c7c343620303b"
+  R_TEN = hex "474554202f20485454502f312e300d0a0d0a"
+  W_TEN = hex "312031302030202f7c7c7c313820303b"
+  R_KA = hex "0d0a4f5054494f4e53202a20485454502f312e300d0a436f6e6e656374696f6e3a204b6565702d416c6976650d0a0d0a"
+  W_KA = hex "372031302031202a7c7c7c343820303b"
+  W_EXPECT0 = hex "352031312031202f657c7c626f6479217c373620303b"
+}
+
+# _lit(dst, pair)
+Func 29
+local %dst = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %i = 4
+
+# src = pair >> 32
+%src = ShrU %pair 32
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f29_m1 = CmpLt %i %n
+    $f29_m2 = MaskNot $f29_m1
+    BrIf $f29_m2 1
+    # setbyte(dst + i, cbyte(src + i))
+    $f29_t3 = Add %dst %i
+    $f29_t5 = Add %src %i
+    $f29_u6 = ConstDataLoad u8x1 0 $f29_t5
+    $f29_t4 = Cast $f29_u6
+    $f29_b7 = Cast u8x1 $f29_t4
+    RegionStore u8x1 0 $f29_t3 $f29_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return (dst << 32) | n
+$f29_t9 = Shl %dst 32
+$f29_t8 = BitOr $f29_t9 %n
+Return $f29_t8
+End 0
+
+# _same(span, pair)
+Func 30
+local %span = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %off = 4
+local %i = 5
+
+# src = pair >> 32
+%src = ShrU %pair 32
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# check(span >= 0)
+$f30_m1 = CmpLt %span 0
+$f30_m2 = MaskNot $f30_m1
+$f30_m3 = MaskNot $f30_m2
+If $f30_m3
+  $f30_z4 = Div 1 0
+End
+# check((span & 4294967295) == n)
+$f30_t5 = BitAnd %span 4294967295
+$f30_m6 = CmpEq $f30_t5 %n
+$f30_m7 = MaskNot $f30_m6
+If $f30_m7
+  $f30_z8 = Div 1 0
+End
+# off = span >> 32
+%off = ShrU %span 32
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f30_m9 = CmpLt %i %n
+    $f30_m10 = MaskNot $f30_m9
+    BrIf $f30_m10 1
+    # check(byte(off + i) == cbyte(src + i))
+    $f30_t12 = Add %off %i
+    $f30_u13 = RegionLoad u8x1 0 $f30_t12
+    $f30_t11 = Cast $f30_u13
+    $f30_t15 = Add %src %i
+    $f30_u16 = ConstDataLoad u8x1 0 $f30_t15
+    $f30_t14 = Cast $f30_u16
+    $f30_m17 = CmpEq $f30_t11 $f30_t14
+    $f30_m18 = MaskNot $f30_m17
+    If $f30_m18
+      $f30_z19 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _ends(ctx, pair)
+Func 31
+local %ctx = 0
+local %pair = 1
+local %out = 2
+local %n = 3
+local %have = 4
+
+# out = finish(ctx)
+%out = Call enzy_wire::finish(%ctx)
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# have = out & 4294967295
+%have = BitAnd %out 4294967295
+# check(have >= n)
+$f31_m1 = CmpLt %have %n
+$f31_m2 = MaskNot $f31_m1
+$f31_m3 = MaskNot $f31_m2
+If $f31_m3
+  $f31_z4 = Div 1 0
+End
+# return _same((((out >> 32) + have - n) << 32) | n, pair)
+$f31_t10 = ShrU %out 32
+$f31_t9 = Add $f31_t10 %have
+$f31_t8 = Sub $f31_t9 %n
+$f31_t7 = Shl $f31_t8 32
+$f31_t6 = BitOr $f31_t7 %n
+$f31_t5 = Call 30($f31_t6, %pair)  # _same
+Return $f31_t5
+End 0
+
+# _is(ctx, pair)
+Func 32
+local %ctx = 0
+local %pair = 1
+
+# return _same(finish(ctx), pair)
+$f32_t2 = Call enzy_wire::finish(%ctx)
+$f32_t1 = Call 30($f32_t2, %pair)  # _same
+Return $f32_t1
+End 0
+
+# _num(v)
+Func 33
+local %v = 0
+
+# w_i64(CTX2, v)
+$f33_v1 = Call enzy_wire::w_i64(1280, %v)
+# return w_byte(CTX2, 32)
+$f33_t2 = Call enzy_wire::w_byte(1280, 32)
+Return $f33_t2
+End 0
+
+# _part(span)
+Func 34
+local %span = 0
+
+# w_raw(CTX2, span)
+$f34_v1 = Call enzy_wire::w_raw(1280, %span)
+# return w_byte(CTX2, 124)
+$f34_t2 = Call enzy_wire::w_byte(1280, 124)
+Return $f34_t2
+End 0
+
+# _dump(conts)
+Func 35
+local %conts = 0
+
+# _num(meta(CTX))
+$f35_t2 = RegionLoad i64x1 1 1024
+$f35_v1 = Call 33($f35_t2)  # _num
+# _num(meta(CTX + 5))
+$f35_t4 = RegionLoad i64x1 1 1029
+$f35_v3 = Call 33($f35_t4)  # _num
+# _num(meta(CTX + 4))
+$f35_t6 = RegionLoad i64x1 1 1028
+$f35_v5 = Call 33($f35_t6)  # _num
+# _part(meta(CTX + 1))
+$f35_t8 = RegionLoad i64x1 1 1025
+$f35_v7 = Call 34($f35_t8)  # _part
+# _part(meta(CTX + 2))
+$f35_t10 = RegionLoad i64x1 1 1026
+$f35_v9 = Call 34($f35_t10)  # _part
+# _part(meta(CTX + 3))
+$f35_t12 = RegionLoad i64x1 1 1027
+$f35_v11 = Call 34($f35_t12)  # _part
+# _num(consumed(CTX))
+$f35_t14 = Call enzy_wire::consumed(1024)
+$f35_v13 = Call 33($f35_t14)  # _num
+# w_i64(CTX2, conts)
+$f35_v15 = Call enzy_wire::w_i64(1280, %conts)
+# return w_byte(CTX2, 59)
+$f35_t16 = Call enzy_wire::w_byte(1280, 59)
+Return $f35_t16
+End 0
+
+# _drive(total, split, step)
+Func 36
+local %total = 0
+local %split = 1
+local %step = 2
+local %pos = 3
+local %sent = 4
+local %req = 5
+local %r = 6
+local %conts = 7
+local %sc0 = 8
+local %n = 9
+local %sc1 = 10
+local %sc2 = 11
+
+# begin(CTX2, 200, 0)
+$f36_v1 = Call enzy_wire::begin(1280, 200, 0)
+# pos = 0
+%pos = 0
+# sent = 0
+%sent = 0
+# for req in range(8):
+%req = 0
+Block
+  Loop proof=1
+    $f36_m2 = CmpLt %req 8
+    $f36_m3 = MaskNot $f36_m2
+    BrIf $f36_m3 1
+    # if pos >= total:
+    $f36_m4 = CmpLt %pos %total
+    $f36_m5 = MaskNot $f36_m4
+    If $f36_m5
+      # break
+      Br 2
+    End
+    # reset(CTX, pos)
+    $f36_v6 = Call enzy_wire::reset(1024, %pos)
+    # r = 0
+    %r = 0
+    # conts = 0
+    %conts = 0
+    # if sent > pos:
+    $f36_m7 = CmpGt %sent %pos
+    If $f36_m7
+      # r = feed(CTX, sent - pos)
+      $f36_t8 = Sub %sent %pos
+      %r = Call enzy_wire::feed(1024, $f36_t8)
+    End
+    # while r == 0 or r == 2:
+    Block
+      Loop proof=1
+        %sc0 = 1
+        $f36_m10 = CmpEq %r 0
+        $f36_m11 = MaskNot $f36_m10
+        If $f36_m11
+          $f36_m12 = CmpEq %r 2
+          $f36_m13 = MaskNot $f36_m12
+          If $f36_m13
+            %sc0 = 0
+          End
+        End
+        $f36_m14 = CmpEq %sc0 1
+        $f36_m15 = MaskNot $f36_m14
+        BrIf $f36_m15 1
+        # if r == 2:
+        $f36_m16 = CmpEq %r 2
+        If $f36_m16
+          # conts = conts + 1
+          %conts = Add %conts 1
+          # check(sent < total)
+          $f36_m17 = CmpLt %sent %total
+          $f36_m18 = MaskNot $f36_m17
+          If $f36_m18
+            $f36_z19 = Div 1 0
+          End
+        End
+        # n = total - sent
+        %n = Sub %total %sent
+        # check(n > 0)
+        $f36_m20 = CmpGt %n 0
+        $f36_m21 = MaskNot $f36_m20
+        If $f36_m21
+          $f36_z22 = Div 1 0
+        End
+        # if step > 0 and step < n:
+        %sc1 = 0
+        $f36_m24 = CmpGt %step 0
+        If $f36_m24
+          $f36_m25 = CmpLt %step %n
+          If $f36_m25
+            %sc1 = 1
+          End
+        End
+        $f36_m26 = CmpEq %sc1 1
+        If $f36_m26
+          # n = step
+          %n = %step
+        End
+        # if sent == 0 and split > 0 and split < total:
+        %sc2 = 0
+        $f36_m28 = CmpEq %sent 0
+        If $f36_m28
+          $f36_m29 = CmpGt %split 0
+          If $f36_m29
+            $f36_m30 = CmpLt %split %total
+            If $f36_m30
+              %sc2 = 1
+            End
+          End
+        End
+        $f36_m31 = CmpEq %sc2 1
+        If $f36_m31
+          # n = split
+          %n = %split
+        End
+        # sent = sent + n
+        %sent = Add %sent %n
+        # r = feed(CTX, n)
+        %r = Call enzy_wire::feed(1024, %n)
+        Br 0
+      End
+    End
+    # check(r == 1)
+    $f36_m32 = CmpEq %r 1
+    $f36_m33 = MaskNot $f36_m32
+    If $f36_m33
+      $f36_z34 = Div 1 0
+    End
+    # _dump(conts)
+    $f36_v35 = Call 35(%conts)  # _dump
+    # pos = pos + consumed(CTX)
+    $f36_t36 = Call enzy_wire::consumed(1024)
+    %pos = Add %pos $f36_t36
+    %req = Add %req 1
+    Br 0
+  End
+End
+# check(pos == total)
+$f36_m37 = CmpEq %pos %total
+$f36_m38 = MaskNot $f36_m37
+If $f36_m38
+  $f36_z39 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _case(req, want, whole_want)
+Func 37
+local %req = 0
+local %want = 1
+local %whole_want = 2
+local %n = 3
+
+# n = req & 4294967295
+%n = BitAnd %req 4294967295
+# _lit(BUF_SLOTS, req)
+$f37_v1 = Call 29(1048576, %req)  # _lit
+# _drive(n, 0, 0)
+$f37_v2 = Call 36(%n, 0, 0)  # _drive
+# _ends(CTX2, whole_want)
+$f37_v3 = Call 31(1280, %whole_want)  # _ends
+# _lit(BUF_SLOTS, req)
+$f37_v4 = Call 29(1048576, %req)  # _lit
+# _drive(n, 0, 1)
+$f37_v5 = Call 36(%n, 0, 1)  # _drive
+# _ends(CTX2, want)
+$f37_v6 = Call 31(1280, %want)  # _ends
+# return 0
+Return 0
+End 0
+
+# _splits(req, want)
+Func 38
+local %req = 0
+local %want = 1
+local %n = 2
+local %k = 3
+
+# n = req & 4294967295
+%n = BitAnd %req 4294967295
+# for k in range(1, n):
+%k = 1
+Block
+  Loop proof=1
+    $f38_m1 = CmpLt %k %n
+    $f38_m2 = MaskNot $f38_m1
+    BrIf $f38_m2 1
+    # _lit(BUF_SLOTS, req)
+    $f38_v3 = Call 29(1048576, %req)  # _lit
+    # _drive(n, k, 0)
+    $f38_v4 = Call 36(%n, %k, 0)  # _drive
+    # _ends(CTX2, want)
+    $f38_v5 = Call 31(1280, %want)  # _ends
+    %k = Add %k 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _expect()
+Func 39
+local %req = 0
+local %n = 1
+local %head = 2
+local %k = 3
+
+# req = PAIR(R_EXPECT)
+%req = 2564095475788
+# n = req & 4294967295
+%n = BitAnd %req 4294967295
+# head = n - 5
+%head = Sub %n 5
+# for k in range(1, n):
+%k = 1
+Block
+  Loop proof=1
+    $f39_m1 = CmpLt %k %n
+    $f39_m2 = MaskNot $f39_m1
+    BrIf $f39_m2 1
+    # _lit(BUF_SLOTS, req)
+    $f39_v3 = Call 29(1048576, %req)  # _lit
+    # _drive(n, k, 0)
+    $f39_v4 = Call 36(%n, %k, 0)  # _drive
+    # if k == head:
+    $f39_m5 = CmpEq %k %head
+    If $f39_m5
+      # _ends(CTX2, PAIR(W_EXPECT))
+      $f39_v6 = Call 31(1280, 2890512990230)  # _ends
+    Else
+      # _ends(CTX2, PAIR(W_EXPECT0))
+      $f39_v7 = Call 31(1280, 4002909519894)  # _ends
+    End
+    %k = Add %k 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# main()
+Func test::main
+
+# init()
+$f40_v1 = Call enzy_wire::init()
+# _case(PAIR(R_GET), PAIR(W_GET), PAIR(W_GET))
+$f40_v2 = Call 37(73, 313532612644, 313532612644)  # _case
+# _splits(PAIR(R_GET), PAIR(W_GET))
+$f40_v3 = Call 38(73, 313532612644)  # _splits
+# _case(PAIR(R_POST), PAIR(W_POST), PAIR(W_POST))
+$f40_v4 = Call 37(468151435324, 725849473052, 725849473052)  # _case
+# _splits(PAIR(R_POST), PAIR(W_POST))
+$f40_v5 = Call 38(468151435324, 725849473052)  # _splits
+# _case(PAIR(R_CHUNK), PAIR(W_CHUNK), PAIR(W_CHUNK))
+$f40_v6 = Call 37(846108557415, 1288490188829, 1288490188829)  # _case
+# _splits(PAIR(R_CHUNK), PAIR(W_CHUNK))
+$f40_v7 = Call 38(846108557415, 1288490188829)  # _splits
+# _case(PAIR(R_PIPE), PAIR(W_PIPE), PAIR(W_PIPE))
+$f40_v8 = Call 37(1413044240580, 2254857830472, 2254857830472)  # _case
+# _splits(PAIR(R_PIPE), PAIR(W_PIPE))
+$f40_v9 = Call 38(1413044240580, 2254857830472)  # _splits
+# _case(PAIR(R_EXPECT), PAIR(W_EXPECT), PAIR(W_EXPECT0))
+$f40_v10 = Call 37(2564095475788, 2890512990230, 4002909519894)  # _case
+# _expect()
+$f40_v11 = Call 39()  # _expect
+# _case(PAIR(R_ABS), PAIR(W_ABS), PAIR(W_ABS))
+$f40_v12 = Call 37(2985002270775, 3221225472022, 3221225472022)  # _case
+# _splits(PAIR(R_ABS), PAIR(W_ABS))
+$f40_v13 = Call 38(2985002270775, 3221225472022)  # _splits
+# _case(PAIR(R_BARE), PAIR(W_BARE), PAIR(W_BARE))
+$f40_v14 = Call 37(3315714752558, 3513283248144, 3513283248144)  # _case
+# _case(PAIR(R_TEN), PAIR(W_TEN), PAIR(W_TEN))
+$f40_v15 = Call 37(3582002724882, 3659312136208, 3659312136208)  # _case
+# _case(PAIR(R_KA), PAIR(W_KA), PAIR(W_KA))
+$f40_v16 = Call 37(3728031612976, 3934190043152, 3934190043152)  # _case
+# return 0
+Return 0
+End 0

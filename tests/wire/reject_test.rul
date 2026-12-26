@@ -1,0 +1,646 @@
+# link: src/wire/enzy_wire.rul tests/wire/reject_test.rul
+# Requests the parser must refuse, with the status it must report, fed at once
+# and one byte at a time; also the size limits. Returns 0; traps on mismatch.
+
+cap 0x0
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+
+import func enzy_wire::init 0
+import func enzy_wire::config 1
+import func enzy_wire::tick 2
+import func enzy_wire::reset 3
+import func enzy_wire::feed 4
+import func enzy_wire::consumed 5
+import func enzy_wire::interim 6
+import func enzy_wire::finish 7
+import func enzy_wire::path_eq 8
+import func enzy_wire::segments 9
+import func enzy_wire::segment 10
+import func enzy_wire::seg_eq 11
+import func enzy_wire::query 12
+import func enzy_wire::header 13
+import func enzy_wire::known 14
+import func enzy_wire::begin 15
+import func enzy_wire::resp_header 16
+import func enzy_wire::retry_after 17
+import func enzy_wire::w_raw 18
+import func enzy_wire::w_byte 19
+import func enzy_wire::w_str 20
+import func enzy_wire::w_i64 21
+import func enzy_wire::w_f64 22
+import func enzy_wire::w_bool 23
+import func enzy_wire::w_null 24
+import func enzy_wire::tx_reserve 25
+import func enzy_wire::tx_escape 26
+import func enzy_wire::fail 27
+import func enzy_wire::fail_with 28
+export func test::main 39
+
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=16 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=17 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=18 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=2 hi=i64,f64 witness=i64
+proof auto rule=func_sig target=23 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=28 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=29 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=33 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=34 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=35 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=36 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=37 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=38 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=39 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=1 pre=owned post=owned
+func_region_effect func=1 slots=0..=1 pre=owned post=owned
+func_region_effect func=2 slots=0..=1 pre=owned post=owned
+func_region_effect func=3 slots=0..=1 pre=owned post=owned
+func_region_effect func=4 slots=0..=1 pre=owned post=owned
+func_region_effect func=5 slots=0..=1 pre=owned post=owned
+func_region_effect func=6 slots=0..=1 pre=owned post=owned
+func_region_effect func=7 slots=0..=1 pre=owned post=owned
+func_region_effect func=8 slots=0..=1 pre=owned post=owned
+func_region_effect func=9 slots=0..=1 pre=owned post=owned
+func_region_effect func=10 slots=0..=1 pre=owned post=owned
+func_region_effect func=11 slots=0..=1 pre=owned post=owned
+func_region_effect func=12 slots=0..=1 pre=owned post=owned
+func_region_effect func=13 slots=0..=1 pre=owned post=owned
+func_region_effect func=14 slots=0..=1 pre=owned post=owned
+func_region_effect func=15 slots=0..=1 pre=owned post=owned
+func_region_effect func=16 slots=0..=1 pre=owned post=owned
+func_region_effect func=17 slots=0..=1 pre=owned post=owned
+func_region_effect func=18 slots=0..=1 pre=owned post=owned
+func_region_effect func=19 slots=0..=1 pre=owned post=owned
+func_region_effect func=20 slots=0..=1 pre=owned post=owned
+func_region_effect func=21 slots=0..=1 pre=owned post=owned
+func_region_effect func=22 slots=0..=1 pre=owned post=owned
+func_region_effect func=23 slots=0..=1 pre=owned post=owned
+func_region_effect func=24 slots=0..=1 pre=owned post=owned
+func_region_effect func=25 slots=0..=1 pre=owned post=owned
+func_region_effect func=26 slots=0..=1 pre=owned post=owned
+func_region_effect func=27 slots=0..=1 pre=owned post=owned
+func_region_effect func=28 slots=0..=1 pre=owned post=owned
+func_region_effect func=29 slots=0..=1 pre=owned post=owned
+func_region_effect func=30 slots=0..=1 pre=owned post=owned
+func_region_effect func=31 slots=0..=1 pre=owned post=owned
+func_region_effect func=32 slots=0..=1 pre=owned post=owned
+func_region_effect func=33 slots=0..=1 pre=owned post=owned
+func_region_effect func=34 slots=0..=1 pre=owned post=owned
+func_region_effect func=35 slots=0..=1 pre=owned post=owned
+func_region_effect func=36 slots=0..=1 pre=owned post=owned
+func_region_effect func=37 slots=0..=1 pre=owned post=owned
+func_region_effect func=38 slots=0..=1 pre=owned post=owned
+func_region_effect func=39 slots=0..=1 pre=owned post=owned
+
+data seg 0 {
+  S_PAD = hex "78"
+  P_GET = hex "474554202f"
+  P_TAIL = hex "20485454502f312e310d0a486f73743a20680d0a0d0a"
+  P_HEAD = hex "474554202f20485454502f312e310d0a486f73743a20680d0a413a20"
+  P_END = hex "0d0a0d0a"
+  P_CHUNK = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a"
+  R0 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20330d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a300d0a0d0a"
+  R1 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a436f6e74656e742d4c656e6774683a20330d0a0d0a"
+  R2 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20330d0a436f6e74656e742d4c656e6774683a20330d0a0d0a616263"
+  R3 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a206162630d0a0d0a"
+  R4 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a202d310d0a0d0a"
+  R5 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a2031383434363734343037333730393535313631370d0a0d0a"
+  R6 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a203530373930350d0a0d0a"
+  R7 = hex "504f5354202f20485454502f312e300d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a300d0a0d0a"
+  R8 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a20677a69702c206368756e6b65640d0a0d0a"
+  R9 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206964656e746974790d0a0d0a"
+  R10 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a"
+  R11 = hex "474554202f20485454502f312e310a486f73743a20680d0a0d0a"
+  R12 = hex "474554202f20485454502f312e310d0a486f73743a20680a0d0a"
+  R13 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a0a"
+  R14 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a413a20310d0a20320d0a0d0a"
+  R15 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a41203a20310d0a0d0a"
+  R16 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a6128623a20310d0a0d0a"
+  R17 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a6180623a20310d0a0d0a"
+  R18 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a413a206100620d0a0d0a"
+  R19 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a413a20610d620d0a0d0a"
+  R20 = hex "474554202f20485454502f312e310d0a0d0a"
+  R21 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a486f73743a20680d0a0d0a"
+  R22 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a670d0a"
+  R23 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a3130303030303030300d0a"
+  R24 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a37433030310d0a"
+  R25 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a310d0a61620d0a"
+  R26 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a300d0a6261640d0a0d0a"
+  R27 = hex "474554202f257a7a20485454502f312e310d0a486f73743a20680d0a0d0a"
+  R28 = hex "474554202f253420485454502f312e310d0a486f73743a20680d0a0d0a"
+  R29 = hex "474554202f25303020485454502f312e310d0a486f73743a20680d0a0d0a"
+  R30 = hex "474554202f25666620485454502f312e310d0a486f73743a20680d0a0d0a"
+  R31 = hex "474554202f25633025616620485454502f312e310d0a486f73743a20680d0a0d0a"
+  R32 = hex "474554202f25656425613025383020485454502f312e310d0a486f73743a20680d0a0d0a"
+  R33 = hex "474554202f3f713d25383020485454502f312e310d0a486f73743a20680d0a0d0a"
+  R34 = hex "474554202f3f613d25303020485454502f312e310d0a486f73743a20680d0a0d0a"
+  R35 = hex "474554207820485454502f312e310d0a486f73743a20680d0a0d0a"
+  R36 = hex "474554202a20485454502f312e310d0a486f73743a20680d0a0d0a"
+  R37 = hex "474554202f20485454502f322e300d0a486f73743a20680d0a0d0a"
+  R38 = hex "474554202f20485454502f312e320d0a486f73743a20680d0a0d0a"
+  R39 = hex "504f5354202f20485454502f312e310d0a486f73743a20680d0a4578706563743a203230302d6f6b0d0a0d0a"
+  R40 = hex "474554202f20485454502f312e310d0a486f73743a20680d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a413a20620d0a0d0a"
+  R41 = hex "474554202f3f613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3126613d3120485454502f312e310d0a486f73743a20680d0a0d0a"
+}
+
+# _lit(dst, pair)
+Func 29
+local %dst = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %i = 4
+
+# src = pair >> 32
+%src = ShrU %pair 32
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f29_m1 = CmpLt %i %n
+    $f29_m2 = MaskNot $f29_m1
+    BrIf $f29_m2 1
+    # setbyte(dst + i, cbyte(src + i))
+    $f29_t3 = Add %dst %i
+    $f29_t5 = Add %src %i
+    $f29_u6 = ConstDataLoad u8x1 0 $f29_t5
+    $f29_t4 = Cast $f29_u6
+    $f29_b7 = Cast u8x1 $f29_t4
+    RegionStore u8x1 0 $f29_t3 $f29_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return (dst << 32) | n
+$f29_t9 = Shl %dst 32
+$f29_t8 = BitOr $f29_t9 %n
+Return $f29_t8
+End 0
+
+# _same(span, pair)
+Func 30
+local %span = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %off = 4
+local %i = 5
+
+# src = pair >> 32
+%src = ShrU %pair 32
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# check(span >= 0)
+$f30_m1 = CmpLt %span 0
+$f30_m2 = MaskNot $f30_m1
+$f30_m3 = MaskNot $f30_m2
+If $f30_m3
+  $f30_z4 = Div 1 0
+End
+# check((span & 4294967295) == n)
+$f30_t5 = BitAnd %span 4294967295
+$f30_m6 = CmpEq $f30_t5 %n
+$f30_m7 = MaskNot $f30_m6
+If $f30_m7
+  $f30_z8 = Div 1 0
+End
+# off = span >> 32
+%off = ShrU %span 32
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f30_m9 = CmpLt %i %n
+    $f30_m10 = MaskNot $f30_m9
+    BrIf $f30_m10 1
+    # check(byte(off + i) == cbyte(src + i))
+    $f30_t12 = Add %off %i
+    $f30_u13 = RegionLoad u8x1 0 $f30_t12
+    $f30_t11 = Cast $f30_u13
+    $f30_t15 = Add %src %i
+    $f30_u16 = ConstDataLoad u8x1 0 $f30_t15
+    $f30_t14 = Cast $f30_u16
+    $f30_m17 = CmpEq $f30_t11 $f30_t14
+    $f30_m18 = MaskNot $f30_m17
+    If $f30_m18
+      $f30_z19 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _ends(ctx, pair)
+Func 31
+local %ctx = 0
+local %pair = 1
+local %out = 2
+local %n = 3
+local %have = 4
+
+# out = finish(ctx)
+%out = Call enzy_wire::finish(%ctx)
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# have = out & 4294967295
+%have = BitAnd %out 4294967295
+# check(have >= n)
+$f31_m1 = CmpLt %have %n
+$f31_m2 = MaskNot $f31_m1
+$f31_m3 = MaskNot $f31_m2
+If $f31_m3
+  $f31_z4 = Div 1 0
+End
+# return _same((((out >> 32) + have - n) << 32) | n, pair)
+$f31_t10 = ShrU %out 32
+$f31_t9 = Add $f31_t10 %have
+$f31_t8 = Sub $f31_t9 %n
+$f31_t7 = Shl $f31_t8 32
+$f31_t6 = BitOr $f31_t7 %n
+$f31_t5 = Call 30($f31_t6, %pair)  # _same
+Return $f31_t5
+End 0
+
+# _is(ctx, pair)
+Func 32
+local %ctx = 0
+local %pair = 1
+
+# return _same(finish(ctx), pair)
+$f32_t2 = Call enzy_wire::finish(%ctx)
+$f32_t1 = Call 30($f32_t2, %pair)  # _same
+Return $f32_t1
+End 0
+
+# _reject(total, status, step)
+Func 33
+local %total = 0
+local %status = 1
+local %step = 2
+local %r = 3
+local %sent = 4
+local %sc0 = 5
+local %n = 6
+local %sc1 = 7
+
+# reset(CTX, 0)
+$f33_v1 = Call enzy_wire::reset(1024, 0)
+# r = 0
+%r = 0
+# sent = 0
+%sent = 0
+# while r == 0 or r == 2:
+Block
+  Loop proof=1
+    %sc0 = 1
+    $f33_m3 = CmpEq %r 0
+    $f33_m4 = MaskNot $f33_m3
+    If $f33_m4
+      $f33_m5 = CmpEq %r 2
+      $f33_m6 = MaskNot $f33_m5
+      If $f33_m6
+        %sc0 = 0
+      End
+    End
+    $f33_m7 = CmpEq %sc0 1
+    $f33_m8 = MaskNot $f33_m7
+    BrIf $f33_m8 1
+    # n = total - sent
+    %n = Sub %total %sent
+    # check(n > 0)
+    $f33_m9 = CmpGt %n 0
+    $f33_m10 = MaskNot $f33_m9
+    If $f33_m10
+      $f33_z11 = Div 1 0
+    End
+    # if step > 0 and step < n:
+    %sc1 = 0
+    $f33_m13 = CmpGt %step 0
+    If $f33_m13
+      $f33_m14 = CmpLt %step %n
+      If $f33_m14
+        %sc1 = 1
+      End
+    End
+    $f33_m15 = CmpEq %sc1 1
+    If $f33_m15
+      # n = step
+      %n = %step
+    End
+    # sent = sent + n
+    %sent = Add %sent %n
+    # r = feed(CTX, n)
+    %r = Call enzy_wire::feed(1024, %n)
+    Br 0
+  End
+End
+# check(r == -status)
+$f33_t16 = Sub 0 %status
+$f33_m17 = CmpEq %r $f33_t16
+$f33_m18 = MaskNot $f33_m17
+If $f33_m18
+  $f33_z19 = Div 1 0
+End
+# check(feed(CTX, 0) == -status)
+$f33_t20 = Call enzy_wire::feed(1024, 0)
+$f33_t21 = Sub 0 %status
+$f33_m22 = CmpEq $f33_t20 $f33_t21
+$f33_m23 = MaskNot $f33_m22
+If $f33_m23
+  $f33_z24 = Div 1 0
+End
+# fail(CTX, status)
+$f33_v25 = Call enzy_wire::fail(1024, %status)
+# check(meta(CTX + 4) == 0)
+$f33_t26 = RegionLoad i64x1 1 1028
+$f33_m27 = CmpEq $f33_t26 0
+$f33_m28 = MaskNot $f33_m27
+If $f33_m28
+  $f33_z29 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _bad(req, status)
+Func 34
+local %req = 0
+local %status = 1
+
+# _lit(BUF_SLOTS, req)
+$f34_v1 = Call 29(1048576, %req)  # _lit
+# _reject(req & 4294967295, status, 0)
+$f34_t3 = BitAnd %req 4294967295
+$f34_v2 = Call 33($f34_t3, %status, 0)  # _reject
+# _lit(BUF_SLOTS, req)
+$f34_v4 = Call 29(1048576, %req)  # _lit
+# _reject(req & 4294967295, status, 1)
+$f34_t6 = BitAnd %req 4294967295
+$f34_v5 = Call 33($f34_t6, %status, 1)  # _reject
+# return 0
+Return 0
+End 0
+
+# _fill(at, n, c)
+Func 35
+local %at = 0
+local %n = 1
+local %c = 2
+local %i = 3
+
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f35_m1 = CmpLt %i %n
+    $f35_m2 = MaskNot $f35_m1
+    BrIf $f35_m2 1
+    # setbyte(at + i, c)
+    $f35_t3 = Add %at %i
+    $f35_b4 = Cast u8x1 %c
+    RegionStore u8x1 0 $f35_t3 $f35_b4
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return at + n
+$f35_t5 = Add %at %n
+Return $f35_t5
+End 0
+
+# _long_target(n, status)
+Func 36
+local %n = 0
+local %status = 1
+local %p = 2
+local %s = 3
+local %total = 4
+
+# _lit(BUF_SLOTS, PAIR(P_GET))
+$f36_v1 = Call 29(1048576, 4294967301)  # _lit
+# p = _fill(BUF_SLOTS + 5, n - 1, 97)
+$f36_t2 = Sub %n 1
+%p = Call 35(1048581, $f36_t2, 97)  # _fill
+# s = _lit(p, PAIR(P_TAIL))
+%s = Call 29(%p, 25769803798)  # _lit
+# total = p + (s & 4294967295) - BUF_SLOTS
+$f36_t4 = BitAnd %s 4294967295
+$f36_t3 = Add %p $f36_t4
+%total = Sub $f36_t3 1048576
+# if status == 0:
+$f36_m5 = CmpEq %status 0
+If $f36_m5
+  # reset(CTX, 0)
+  $f36_v6 = Call enzy_wire::reset(1024, 0)
+  # check(feed(CTX, total) == 1)
+  $f36_t7 = Call enzy_wire::feed(1024, %total)
+  $f36_m8 = CmpEq $f36_t7 1
+  $f36_m9 = MaskNot $f36_m8
+  If $f36_m9
+    $f36_z10 = Div 1 0
+  End
+  # check((meta(CTX + 1) & 4294967295) == n)
+  $f36_t12 = RegionLoad i64x1 1 1025
+  $f36_t11 = BitAnd $f36_t12 4294967295
+  $f36_m13 = CmpEq $f36_t11 %n
+  $f36_m14 = MaskNot $f36_m13
+  If $f36_m14
+    $f36_z15 = Div 1 0
+  End
+  # return 0
+  Return 0
+End
+# return _reject(total, status, 0)
+$f36_t16 = Call 33(%total, %status, 0)  # _reject
+Return $f36_t16
+End 0
+
+# _long_header(n, status)
+Func 37
+local %n = 0
+local %status = 1
+local %p = 2
+local %s = 3
+
+# _lit(BUF_SLOTS, PAIR(P_HEAD))
+$f37_v1 = Call 29(1048576, 120259084316)  # _lit
+# p = _fill(BUF_SLOTS + LEN(P_HEAD), n, 120)
+%p = Call 35(1048604, %n, 120)  # _fill
+# s = _lit(p, PAIR(P_END))
+%s = Call 29(%p, 240518168580)  # _lit
+# return _reject(p + 4 - BUF_SLOTS, status, 0)
+$f37_t4 = Add %p 4
+$f37_t3 = Sub $f37_t4 1048576
+$f37_t2 = Call 33($f37_t3, %status, 0)  # _reject
+Return $f37_t2
+End 0
+
+# _full_slot()
+Func 38
+
+# _lit(BUF_SLOTS, PAIR(P_CHUNK))
+$f38_v1 = Call 29(1048576, 257698037816)  # _lit
+# reset(CTX, 0)
+$f38_v2 = Call enzy_wire::reset(1024, 0)
+# check(feed(CTX, LEN(P_CHUNK)) == 0)
+$f38_t3 = Call enzy_wire::feed(1024, 56)
+$f38_m4 = CmpEq $f38_t3 0
+$f38_m5 = MaskNot $f38_m4
+If $f38_m5
+  $f38_z6 = Div 1 0
+End
+# reset(CTX, 524288 - 20)
+$f38_v7 = Call enzy_wire::reset(1024, 524268)
+# _lit(BUF_SLOTS + 524288 - 20, PAIR(P_CHUNK))
+$f38_v8 = Call 29(1572844, 257698037816)  # _lit
+# check(feed(CTX, 20) == 0)
+$f38_t9 = Call enzy_wire::feed(1024, 20)
+$f38_m10 = CmpEq $f38_t9 0
+$f38_m11 = MaskNot $f38_m10
+If $f38_m11
+  $f38_z12 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# main()
+Func test::main
+
+# init()
+$f39_v1 = Call enzy_wire::init()
+# _bad(PAIR(R0), 400)
+$f39_v2 = Call 34(498216206416, 400)  # _bad
+# _bad(PAIR(R1), 400)
+$f39_v3 = Call 34(841813590091, 400)  # _bad
+# _bad(PAIR(R2), 400)
+$f39_v4 = Call 34(1163936137285, 400)  # _bad
+# _bad(PAIR(R3), 400)
+$f39_v5 = Call 34(1460288880689, 400)  # _bad
+# _bad(PAIR(R4), 400)
+$f39_v6 = Call 34(1670742278192, 400)  # _bad
+# _bad(PAIR(R5), 400)
+$f39_v7 = Call 34(1876900708418, 400)  # _bad
+# _bad(PAIR(R6), 413)
+$f39_v8 = Call 34(2160368549940, 413)  # _bad
+# _bad(PAIR(R7), 400)
+$f39_v9 = Call 34(2383706849341, 400)  # _bad
+# _bad(PAIR(R8), 501)
+$f39_v10 = Call 34(2645699854398, 501)  # _bad
+# _bad(PAIR(R9), 501)
+$f39_v11 = Call 34(2911987826745, 501)  # _bad
+# _bad(PAIR(R10), 400)
+$f39_v12 = Call 34(3156800962644, 400)  # _bad
+# _bad(PAIR(R11), 400)
+$f39_v13 = Call 34(3517578215450, 400)  # _bad
+# _bad(PAIR(R12), 400)
+$f39_v14 = Call 34(3629247365146, 400)  # _bad
+# _bad(PAIR(R13), 400)
+$f39_v15 = Call 34(3740916514842, 400)  # _bad
+# _bad(PAIR(R14), 400)
+$f39_v16 = Call 34(3852585664549, 400)  # _bad
+# _bad(PAIR(R15), 400)
+$f39_v17 = Call 34(4011499454498, 400)  # _bad
+# _bad(PAIR(R16), 400)
+$f39_v18 = Call 34(4157528342563, 400)  # _bad
+# _bad(PAIR(R17), 400)
+$f39_v19 = Call 34(4307852197923, 400)  # _bad
+# _bad(PAIR(R18), 400)
+$f39_v20 = Call 34(4458176053283, 400)  # _bad
+# _bad(PAIR(R19), 400)
+$f39_v21 = Call 34(4608499908643, 400)  # _bad
+# _bad(PAIR(R20), 400)
+$f39_v22 = Call 34(4758823763986, 400)  # _bad
+# _bad(PAIR(R21), 400)
+$f39_v23 = Call 34(4836133175332, 400)  # _bad
+# _bad(PAIR(R22), 400)
+$f39_v24 = Call 34(4990751998011, 400)  # _bad
+# _bad(PAIR(R23), 400)
+$f39_v25 = Call 34(5244155068483, 400)  # _bad
+# _bad(PAIR(R24), 413)
+$f39_v26 = Call 34(5531917877311, 413)  # _bad
+# _bad(PAIR(R25), 400)
+$f39_v27 = Call 34(5802500816959, 400)  # _bad
+# _bad(PAIR(R26), 400)
+$f39_v28 = Call 34(6073083756610, 400)  # _bad
+# _bad(PAIR(R27), 400)
+$f39_v29 = Call 34(6356551598110, 400)  # _bad
+# _bad(PAIR(R28), 400)
+$f39_v30 = Call 34(6485400616989, 400)  # _bad
+# _bad(PAIR(R29), 400)
+$f39_v31 = Call 34(6609954668574, 400)  # _bad
+# _bad(PAIR(R30), 400)
+$f39_v32 = Call 34(6738803687454, 400)  # _bad
+# _bad(PAIR(R31), 400)
+$f39_v33 = Call 34(6867652706337, 400)  # _bad
+# _bad(PAIR(R32), 400)
+$f39_v34 = Call 34(7009386627108, 400)  # _bad
+# _bad(PAIR(R33), 400)
+$f39_v35 = Call 34(7164005449761, 400)  # _bad
+# _bad(PAIR(R34), 400)
+$f39_v36 = Call 34(7305739370529, 400)  # _bad
+# _bad(PAIR(R35), 400)
+$f39_v37 = Call 34(7447473291291, 400)  # _bad
+# _bad(PAIR(R36), 400)
+$f39_v38 = Call 34(7563437408283, 400)  # _bad
+# _bad(PAIR(R37), 505)
+$f39_v39 = Call 34(7679401525275, 505)  # _bad
+# _bad(PAIR(R38), 505)
+$f39_v40 = Call 34(7795365642267, 505)  # _bad
+# _bad(PAIR(R39), 417)
+$f39_v41 = Call 34(7911329759276, 417)  # _bad
+# _bad(PAIR(R40), 431)
+$f39_v42 = Call 34(8100308320667, 431)  # _bad
+# _bad(PAIR(R41), 400)
+$f39_v43 = Call 34(9865539879071, 400)  # _bad
+# _long_target(8192, 0)
+$f39_v44 = Call 36(8192, 0)  # _long_target
+# _long_target(8193, 414)
+$f39_v45 = Call 36(8193, 414)  # _long_target
+# _long_target(20000, 414)
+$f39_v46 = Call 36(20000, 414)  # _long_target
+# _long_header(17000, 431)
+$f39_v47 = Call 37(17000, 431)  # _long_header
+# _full_slot()
+$f39_v48 = Call 38()  # _full_slot
+# return 0
+Return 0
+End 0
