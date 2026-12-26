@@ -24,6 +24,10 @@ KEY = "gate-app-test-key-0001"
 MAX_BODY = 507904
 BIG = bytes(97 + i % 26 for i in range(26)) * (1000000 // 26 + 1)
 BIG = BIG[:1000000]
+# The kernel grows a socket's send buffer by itself, up to this limit. This many
+# responses of that size never fit, so a client that does not read stalls them.
+with open("/proc/sys/net/ipv4/tcp_wmem") as limits:
+    STALL = int(limits.read().split()[2]) // len(BIG) + 2
 BINARY = None
 
 
@@ -357,7 +361,7 @@ def test_deadlines():
         check(1.4 < took < 2.5, "idle close after %.2f s" % took)
 
         deaf = srv.client(rcvbuf=4096)
-        deaf.send(request_bytes("GET", "/big") * 16)
+        deaf.send(request_bytes("GET", "/big") * STALL)
         time.sleep(3.5)
         total = 0
         try:
@@ -368,7 +372,7 @@ def test_deadlines():
                 total += len(n)
         except ConnectionResetError:
             pass
-        check(total < 16 * 1000000, "a client that does not read was not closed")
+        check(total < STALL * len(BIG), "a client that does not read was not closed")
         check(srv.stat()[1] == 1, "connections left open")
 
 
@@ -530,7 +534,7 @@ def test_full_slots_evicts_partial_requests():
 def test_full_slots_evicts_stalled_responses():
     with Server() as srv:
         deaf = srv.client(rcvbuf=4096)
-        deaf.send(request_bytes("GET", "/big") * 16)
+        deaf.send(request_bytes("GET", "/big") * STALL)
         time.sleep(0.5)
         held = hold(srv, 125)
         c = srv.client()
@@ -550,19 +554,14 @@ def test_full_slots_evicts_stalled_responses():
                 total += len(data)
         except ConnectionResetError:
             pass
-        check(total < 16 * 1000000, "stalled connection was not closed")
+        check(total < STALL * len(BIG), "stalled connection was not closed")
 
 
 def stall_health(srv):
-    """A health connection whose responses fill the socket."""
+    """A health connection in a reserved slot whose responses never all fit in the socket."""
     c = srv.client(rcvbuf=4096)
-    data = request_bytes("GET", "/health") * 2000
-    c.sock.setblocking(False)
-    end = time.time() + 1.5
-    while time.time() < end:
-        if not select.select([], [c.sock], [], 0.1)[1]:
-            continue
-        c.sock.send(data)
+    c.send(request_bytes("GET", "/ready?big=1") * STALL)
+    check(select.select([c.sock], [], [], 10)[0], "no response to a health check")
     return c
 
 

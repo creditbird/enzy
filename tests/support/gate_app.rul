@@ -4,8 +4,8 @@
 #   gate_app <port> [<reactor config option>=<value> ...]
 #
 # GET /health, /ready, /plain, /num/:n, /big, /hold, /stat, /forget, /private,
-# /limited, /ready?release=1; POST /echo, /fds?n=N. The API key it registers is
-# a made-up test value.
+# /limited, /ready?release=1, /ready?big=1 (the body of /big, from a reserved
+# slot); POST /echo, /fds?n=N. The API key it registers is a made-up test value.
 cap NET|CLOCK|STDIO|DIVERGE
 
 default fg=1 pol=simd
@@ -1256,6 +1256,16 @@ If $f72_m5
     # return _release(ctx)
     $f72_t8 = Call 66(%ctx)  # _release
     Return $f72_t8
+  End
+  # q = query(ctx, PAIR(Q_BIG))  # the "big" of K_BIG
+  %q = Call enzy_wire::query(%ctx, 85899345923)
+  # if q >= 0:
+  $f72_m25 = CmpLt %q 0
+  $f72_m26 = MaskNot $f72_m25
+  If $f72_m26
+    # return _big(ctx)
+    $f72_t27 = Call 63(%ctx)  # _big
+    Return $f72_t27
   End
   # return _text(ctx, 200, 2, PAIR(B_OK))
   $f72_t9 = Call 60(%ctx, 200, 2, 326417514498)  # _text

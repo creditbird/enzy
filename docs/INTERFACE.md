@@ -159,6 +159,8 @@ The module keeps one current identity because one request is handled at a time; 
 
 Up to 448 concurrent connections and 128 request slots: 126 general and 2 reserved for `GET` or `HEAD` `/health` and `/ready`. A connection holds a slot only from the first byte of a request until its response has been sent; idle connections hold no slot. When all 126 general slots are in use, a complete ordinary request evicts the oldest incomplete request (answering it with 408), or if none, the longest-stalled response that has made no write progress for over 5 seconds (closing it); if neither exists, it is refused with 503 (`Retry-After: 1`, `Connection: close`).
 
+An incomplete request that may still become one of those health checks waits in a reserved slot for up to 250 ms, then gets the 503. When the reserved slots are taken as well, the next request takes the place of the oldest request waiting that way (answered with 503); if there is none, of the oldest incomplete request (408), then of a stalled ordinary response as above; otherwise it is refused with 503. A health connection that pipelines more requests than one read returns is incomplete between two reads and can lose its place there. While complete requests are still queued for the app, a new request waits for a slot instead.
+
 ## Linking
 
 ```
