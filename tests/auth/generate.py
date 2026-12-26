@@ -456,6 +456,10 @@ def jwt_test():
     accept(token(dict(ok, n=[1, -2.5e+3, True, False, None, {"a": {"b": []}}], o={})))
     accept(token(raw_body=b' { "exp" : %d ,\r\n\t"tenant_id" : "acme-test" } ' % (NOW + 9)))
     accept(token(ok, header={"typ": "JWT", "kid": "k", "alg": "HS256"}))
+    # dots inside the decoded header must not be taken for segment separators
+    for extra in ({"kid": "key.1"}, {"kid": "2026.12.27"}, {"typ": "application/vnd.x+jwt"}):
+        accept(token(ok, header={"alg": "HS256", **extra}))
+        p.slice_is(p.call("tenant"), b"acme-test")
 
     # Second secret: rotation, both accepted.
     other = token(ok, secret=S2)

@@ -120,7 +120,7 @@ proof auto rule=func_sig target=27 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=28 lo=4 hi=i64,i64,i64,i64 witness=i64
 proof auto rule=func_sig target=29 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=31 lo=4 hi=i64,i64,i64,i64 witness=i64
 proof auto rule=func_sig target=32 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=33 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
@@ -1848,56 +1848,24 @@ End 0
 Func 31
 local %token = 0
 local %now_s = 1
-local %off = 2
-local %len = 3
-local %dot1 = 4
-local %dot2 = 5
-local %p = 6
-local %end = 7
-local %plen = 8
-local %exp = 9
-local %skew = 10
-local %tenant = 11
-local %tlen = 12
-local %sub = 13
-local %mask = 14
-local %thash = 15
-local %index = 16
-local %id = 17
-local %i = 18
-local %pstart = 19
+local %dot1 = 2
+local %dot2 = 3
+local %off = 4
+local %plen = 5
+local %exp = 6
+local %skew = 7
+local %tenant = 8
+local %tlen = 9
+local %sub = 10
+local %mask = 11
+local %thash = 12
+local %index = 13
+local %id = 14
+local %i = 15
+local %pstart = 16
 %off = ShrU %token 32
-%len = BitAnd %token MASK32
-%end = Add %off %len
-# The header was decoded in place and is shorter than its encoding, so the
-# first '.' is still where it was.
-%p = %off
-%dot1 = -1
-%dot2 = -1
-Block
-Loop proof=2
-  $done = CmpEq %p %end
-  BrIf $done 1
-  $byte = RegionLoad u8x1 0 %p
-  $c = Cast $byte
-  $isdot = CmpEq $c 46
-  If $isdot
-    $first = CmpLt %dot1 0
-    If $first
-      %dot1 = %p
-    Else
-      %dot2 = %p
-      Br 3
-    End
-  End
-  %p = Add %p 1
-  Br 0
-End
-End
-$lost = CmpLt %dot2 0
-If $lost
-  Return 401
-End
+# The two dots come from the caller: the header, decoded in place over the start
+# of the token, may itself hold dots.
 %pstart = Add %dot1 1
 $plen0 = Sub %dot2 %pstart
 %plen = Call 13(%pstart, $plen0, %off)
@@ -2498,7 +2466,7 @@ $algbad = CmpEq $isalg 0
 If $algbad
   Return 401
 End
-$r = Call 31(%token, %now_s)
+$r = Call 31(%token, %now_s, %dot1, %dot2)
 End $r
 
 Func enzy_auth::authorize
