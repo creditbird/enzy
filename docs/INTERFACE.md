@@ -80,6 +80,8 @@ Fields an app may read with `RegionLoad` from `enzy.meta` at `ctx + n`; everythi
 
 A request line that never ends is answered with 414. Chunk sizes and separators count against the 524288 request bytes, so a body close to the limit that arrives in very small chunks gets 413. One empty line before the request line is skipped.
 
+The framework does not use `Host`: it only answers 400 when the value holds a byte other than a letter, a digit or `-._~%!$&'()*+,;=:[]` (an empty value is valid). When the target has the absolute form (`GET http://a/b`), the host in the target is dropped and is not compared with `Host`.
+
 ## enzy_wire (`cap 0x0`)
 
 | Function | Returns | Meaning |

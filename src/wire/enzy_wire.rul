@@ -369,6 +369,7 @@ data seg 0 {
   CERR = hex "226572726f7222"  # offset 1707, length 7
   TERR = hex "224572726f7222"  # offset 1714, length 7
   TCHAR = hex "00000000000000000000000000000000000000000000000000000000000000000001000101010101000001010001010001010101010101010101000000000000000101010101010101010101010101010101010101010101010101000000010101010101010101010101010101010101010101010101010101010100010001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"  # offset 1721, length 256
+  HOSTCH = hex "00000000000000000000000000000000000000000000000000000000000000000001000001010101010101010101010001010101010101010101010100010000000101010101010101010101010101010101010101010101010101010001000100010101010101010101010101010101010101010101010101010100000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"  # offset 1977, length 256
 }
 
 # func 0: lower(b)
@@ -2025,6 +2026,7 @@ local %value = 3
 local %v = 4
 local %vn = 5
 local %h = 6
+local %i = 7
 
 # v = value >> 32
 %v = ShrU %value 32
@@ -2047,55 +2049,79 @@ If $f23_m2
     # return 400
     Return 400
   End
+  # for i in range(vn):
+  %i = 0
+  Block
+    Loop proof=1
+      $f23_m7 = CmpLt %i %vn
+      $f23_m8 = MaskNot $f23_m7
+      BrIf $f23_m8 1
+      # if cbyte(OFF(HOSTCH) + byte(v + i)) != 1:
+      $f23_t12 = Add %v %i
+      $f23_u13 = RegionLoad u8x1 0 $f23_t12
+      $f23_t11 = Cast $f23_u13
+      $f23_t10 = Add 1977 $f23_t11
+      $f23_u14 = ConstDataLoad u8x1 0 $f23_t10
+      $f23_t9 = Cast $f23_u14
+      $f23_m15 = CmpEq $f23_t9 1
+      $f23_m16 = MaskNot $f23_m15
+      If $f23_m16
+        # return 400
+        Return 400
+      End
+      %i = Add %i 1
+      Br 0
+    End
+  End
 Else
   # elif _ci_const(name, nn, PAIR(H_CLEN)) == 1:
-  $f23_t7 = Call 5(%name, %nn, 609885356046)  # _ci_const
-  $f23_m8 = CmpEq $f23_t7 1
-  If $f23_m8
+  $f23_t17 = Call 5(%name, %nn, 609885356046)  # _ci_const
+  $f23_m18 = CmpEq $f23_t17 1
+  If $f23_m18
     # return _content_length(ctx, v, vn)
-    $f23_t9 = Call 20(%ctx, %v, %vn)  # _content_length
-    Return $f23_t9
+    $f23_t19 = Call 20(%ctx, %v, %vn)  # _content_length
+    Return $f23_t19
   Else
     # elif _ci_const(name, nn, PAIR(H_TE)) == 1:
-    $f23_t10 = Call 5(%name, %nn, 670014898193)  # _ci_const
-    $f23_m11 = CmpEq $f23_t10 1
-    If $f23_m11
+    $f23_t20 = Call 5(%name, %nn, 670014898193)  # _ci_const
+    $f23_m21 = CmpEq $f23_t20 1
+    If $f23_m21
       # _set(ctx, F_TEN, _get(ctx, F_TEN) + 1)
-      $f23_t12 = Add %ctx 250
-      $f23_t15 = Add %ctx 250
-      $f23_t14 = RegionLoad i64x1 1 $f23_t15
-      $f23_t13 = Add $f23_t14 1
-      RegionStore i64x1 1 $f23_t12 $f23_t13
+      $f23_t22 = Add %ctx 250
+      $f23_t25 = Add %ctx 250
+      $f23_t24 = RegionLoad i64x1 1 $f23_t25
+      $f23_t23 = Add $f23_t24 1
+      RegionStore i64x1 1 $f23_t22 $f23_t23
       # if _ci_const(v, vn, PAIR(V_CHUNKED)) == 0:
-      $f23_t16 = Call 5(%v, %vn, 828928688135)  # _ci_const
-      $f23_m17 = CmpEq $f23_t16 0
-      If $f23_m17
+      $f23_t26 = Call 5(%v, %vn, 828928688135)  # _ci_const
+      $f23_m27 = CmpEq $f23_t26 0
+      If $f23_m27
         # _set(ctx, F_TE, 2)
-        $f23_t18 = Add %ctx 248
-        RegionStore i64x1 1 $f23_t18 2
+        $f23_t28 = Add %ctx 248
+        RegionStore i64x1 1 $f23_t28 2
       End
     Else
       # elif _ci_const(name, nn, PAIR(H_EXPECT)) == 1:
-      $f23_t19 = Call 5(%name, %nn, 743029342214)  # _ci_const
-      $f23_m20 = CmpEq $f23_t19 1
-      If $f23_m20
+      $f23_t29 = Call 5(%name, %nn, 743029342214)  # _ci_const
+      $f23_m30 = CmpEq $f23_t29 1
+      If $f23_m30
         # if _ci_const(v, vn, PAIR(V_CONTINUE)) == 1:
-        $f23_t21 = Call 5(%v, %vn, 858993459212)  # _ci_const
-        $f23_m22 = CmpEq $f23_t21 1
-        If $f23_m22
+        $f23_t31 = Call 5(%v, %vn, 858993459212)  # _ci_const
+        $f23_m32 = CmpEq $f23_t31 1
+        If $f23_m32
           # _flag(ctx, FL_EXPECT)
-          $f23_v23 = Call 19(%ctx, 4)  # _flag
+          $f23_v33 = Call 19(%ctx, 4)  # _flag
         Else
           # _flag(ctx, FL_BADEXPECT)
-          $f23_v24 = Call 19(%ctx, 8)  # _flag
+          $f23_v34 = Call 19(%ctx, 8)  # _flag
         End
       Else
         # elif _ci_const(name, nn, PAIR(H_CONN)) == 1:
-        $f23_t25 = Call 5(%name, %nn, 768799145994)  # _ci_const
-        $f23_m26 = CmpEq $f23_t25 1
-        If $f23_m26
+        $f23_t35 = Call 5(%name, %nn, 768799145994)  # _ci_const
+        $f23_m36 = CmpEq $f23_t35 1
+        If $f23_m36
           # _connection(ctx, v, vn)
-          $f23_v27 = Call 21(%ctx, %v, %vn)  # _connection
+          $f23_v37 = Call 21(%ctx, %v, %vn)  # _connection
         End
       End
     End

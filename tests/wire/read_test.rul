@@ -37,7 +37,7 @@ import func enzy_wire::tx_reserve 25
 import func enzy_wire::tx_escape 26
 import func enzy_wire::fail 27
 import func enzy_wire::fail_with 28
-export func test::main 40
+export func test::main 41
 
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
 proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
@@ -83,7 +83,8 @@ proof auto rule=func_sig target=36 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=37 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=38 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=39 lo=0 hi=0 witness=i64
-proof auto rule=func_sig target=40 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=40 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=41 lo=0 hi=0 witness=i64
 
 func_region_effect func=0 slots=0..=1 pre=owned post=owned
 func_region_effect func=1 slots=0..=1 pre=owned post=owned
@@ -126,6 +127,7 @@ func_region_effect func=37 slots=0..=1 pre=owned post=owned
 func_region_effect func=38 slots=0..=1 pre=owned post=owned
 func_region_effect func=39 slots=0..=1 pre=owned post=owned
 func_region_effect func=40 slots=0..=1 pre=owned post=owned
+func_region_effect func=41 slots=0..=1 pre=owned post=owned
 
 data seg 0 {
   R_GET = hex "474554202f75736572732f61253230623f783d3126793d25343120485454502f312e310d0a486f73743a20680d0a417574686f72697a6174696f6e3a2042656172657220740d0a0d0a"
@@ -147,6 +149,9 @@ data seg 0 {
   R_KA = hex "0d0a4f5054494f4e53202a20485454502f312e300d0a436f6e6e656374696f6e3a204b6565702d416c6976650d0a0d0a"
   W_KA = hex "372031302031202a7c7c7c343820303b"
   W_EXPECT0 = hex "352031312031202f657c7c626f6479217c373620303b"
+  OK_HOST0 = hex "474554202f20485454502f312e310d0a486f73743a206578616d706c652e636f6d3a383038300d0a0d0a"
+  OK_HOST1 = hex "474554202f20485454502f312e310d0a486f73743a205b3a3a315d3a38300d0a0d0a"
+  OK_HOST2 = hex "474554202f20485454502f312e310d0a486f73743a200d0a0d0a"
 }
 
 # _lit(dst, pair)
@@ -580,41 +585,100 @@ End
 Return 0
 End 0
 
+# _accept(req)
+Func 40
+local %req = 0
+local %n = 1
+local %i = 2
+
+# n = req & 4294967295
+%n = BitAnd %req 4294967295
+# _lit(BUF_SLOTS, req)
+$f40_v1 = Call 29(1048576, %req)  # _lit
+# reset(CTX, 0)
+$f40_v2 = Call enzy_wire::reset(1024, 0)
+# check(feed(CTX, n) == 1)
+$f40_t3 = Call enzy_wire::feed(1024, %n)
+$f40_m4 = CmpEq $f40_t3 1
+$f40_m5 = MaskNot $f40_m4
+If $f40_m5
+  $f40_z6 = Div 1 0
+End
+# _lit(BUF_SLOTS, req)
+$f40_v7 = Call 29(1048576, %req)  # _lit
+# reset(CTX, 0)
+$f40_v8 = Call enzy_wire::reset(1024, 0)
+# for i in range(n - 1):
+%i = 0
+Block
+  Loop proof=1
+    $f40_t9 = Sub %n 1
+    $f40_m10 = CmpLt %i $f40_t9
+    $f40_m11 = MaskNot $f40_m10
+    BrIf $f40_m11 1
+    # check(feed(CTX, 1) == 0)
+    $f40_t12 = Call enzy_wire::feed(1024, 1)
+    $f40_m13 = CmpEq $f40_t12 0
+    $f40_m14 = MaskNot $f40_m13
+    If $f40_m14
+      $f40_z15 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# check(feed(CTX, 1) == 1)
+$f40_t16 = Call enzy_wire::feed(1024, 1)
+$f40_m17 = CmpEq $f40_t16 1
+$f40_m18 = MaskNot $f40_m17
+If $f40_m18
+  $f40_z19 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
 # main()
 Func test::main
 
 # init()
-$f40_v1 = Call enzy_wire::init()
+$f41_v1 = Call enzy_wire::init()
 # _case(PAIR(R_GET), PAIR(W_GET), PAIR(W_GET))
-$f40_v2 = Call 37(73, 313532612644, 313532612644)  # _case
+$f41_v2 = Call 37(73, 313532612644, 313532612644)  # _case
 # _splits(PAIR(R_GET), PAIR(W_GET))
-$f40_v3 = Call 38(73, 313532612644)  # _splits
+$f41_v3 = Call 38(73, 313532612644)  # _splits
 # _case(PAIR(R_POST), PAIR(W_POST), PAIR(W_POST))
-$f40_v4 = Call 37(468151435324, 725849473052, 725849473052)  # _case
+$f41_v4 = Call 37(468151435324, 725849473052, 725849473052)  # _case
 # _splits(PAIR(R_POST), PAIR(W_POST))
-$f40_v5 = Call 38(468151435324, 725849473052)  # _splits
+$f41_v5 = Call 38(468151435324, 725849473052)  # _splits
 # _case(PAIR(R_CHUNK), PAIR(W_CHUNK), PAIR(W_CHUNK))
-$f40_v6 = Call 37(846108557415, 1288490188829, 1288490188829)  # _case
+$f41_v6 = Call 37(846108557415, 1288490188829, 1288490188829)  # _case
 # _splits(PAIR(R_CHUNK), PAIR(W_CHUNK))
-$f40_v7 = Call 38(846108557415, 1288490188829)  # _splits
+$f41_v7 = Call 38(846108557415, 1288490188829)  # _splits
 # _case(PAIR(R_PIPE), PAIR(W_PIPE), PAIR(W_PIPE))
-$f40_v8 = Call 37(1413044240580, 2254857830472, 2254857830472)  # _case
+$f41_v8 = Call 37(1413044240580, 2254857830472, 2254857830472)  # _case
 # _splits(PAIR(R_PIPE), PAIR(W_PIPE))
-$f40_v9 = Call 38(1413044240580, 2254857830472)  # _splits
+$f41_v9 = Call 38(1413044240580, 2254857830472)  # _splits
 # _case(PAIR(R_EXPECT), PAIR(W_EXPECT), PAIR(W_EXPECT0))
-$f40_v10 = Call 37(2564095475788, 2890512990230, 4002909519894)  # _case
+$f41_v10 = Call 37(2564095475788, 2890512990230, 4002909519894)  # _case
 # _expect()
-$f40_v11 = Call 39()  # _expect
+$f41_v11 = Call 39()  # _expect
 # _case(PAIR(R_ABS), PAIR(W_ABS), PAIR(W_ABS))
-$f40_v12 = Call 37(2985002270775, 3221225472022, 3221225472022)  # _case
+$f41_v12 = Call 37(2985002270775, 3221225472022, 3221225472022)  # _case
 # _splits(PAIR(R_ABS), PAIR(W_ABS))
-$f40_v13 = Call 38(2985002270775, 3221225472022)  # _splits
+$f41_v13 = Call 38(2985002270775, 3221225472022)  # _splits
 # _case(PAIR(R_BARE), PAIR(W_BARE), PAIR(W_BARE))
-$f40_v14 = Call 37(3315714752558, 3513283248144, 3513283248144)  # _case
+$f41_v14 = Call 37(3315714752558, 3513283248144, 3513283248144)  # _case
 # _case(PAIR(R_TEN), PAIR(W_TEN), PAIR(W_TEN))
-$f40_v15 = Call 37(3582002724882, 3659312136208, 3659312136208)  # _case
+$f41_v15 = Call 37(3582002724882, 3659312136208, 3659312136208)  # _case
 # _case(PAIR(R_KA), PAIR(W_KA), PAIR(W_KA))
-$f40_v16 = Call 37(3728031612976, 3934190043152, 3934190043152)  # _case
+$f41_v16 = Call 37(3728031612976, 3934190043152, 3934190043152)  # _case
+# _accept(PAIR(OK_HOST0))
+$f41_v17 = Call 40(4097398800426)  # _accept
+# _accept(PAIR(OK_HOST1))
+$f41_v18 = Call 40(4277787426850)  # _accept
+# _accept(PAIR(OK_HOST2))
+$f41_v19 = Call 40(4423816314906)  # _accept
 # return 0
 Return 0
 End 0
