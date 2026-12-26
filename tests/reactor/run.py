@@ -579,6 +579,109 @@ def test_no_slot_at_all():
         release(srv, held)
 
 
+class Busy:
+    """A connection that pipelines one request without a pause and reads every answer.
+
+    It connects again when a response announces that the server closes it."""
+
+    def __init__(self, srv, path):
+        self.srv = srv
+        one = request_bytes("GET", path)
+        self.size = len(one)
+        self.data = one * (262144 // self.size + 2)
+        self.ended = []
+        self.open()
+
+    def open(self):
+        self.c = self.srv.client()
+        self.c.sock.setblocking(False)
+        self.sent = 0
+
+    def pump(self):
+        c = self.c
+        try:
+            at = self.sent % self.size
+            self.sent += c.sock.send(self.data[at : at + 262144])
+        except BlockingIOError:
+            pass
+        try:
+            check(c.more() > 0, "a busy connection was closed without notice")
+        except BlockingIOError:
+            return
+        close = c.buf.find(b"\r\nConnection: close\r\n")
+        if close < 0:
+            del c.buf[:-400]  # longer than one of these responses
+            return
+        del c.buf[: c.buf.rfind(b"HTTP/1.1 ", 0, close)]
+        c.sock.settimeout(5)
+        self.ended.append(c.response()[0])
+        c.sock.shutdown(socket.SHUT_WR)
+        c.eof()
+        c.close()
+        self.open()
+
+
+def pump(busy, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        for b in busy:
+            b.pump()
+
+
+def health_among(srv, busy):
+    """One health check while other connections keep the server busy: the answer, within 1 s."""
+    c = srv.client()
+    c.send(request_bytes("GET", "/health"))
+    end = time.monotonic() + 1
+    while not select.select([c.sock], [], [], 0)[0]:
+        check(time.monotonic() < end, "a health check was not answered within 1 s")
+        for b in busy:
+            b.pump()
+    response = c.response()
+    c.close()
+    return response
+
+
+def test_reserved_slots_are_shared():
+    """Two connections that pipeline health checks cannot keep both reserved slots."""
+    with Server() as srv:
+        held = hold(srv, 126)
+        busy = [Busy(srv, "/health"), Busy(srv, "/health")]
+        for _ in range(12):
+            pump(busy, 0.1)
+            expect(health_among(srv, busy), 200, b"ok")
+        ended = busy[0].ended + busy[1].ended
+        check(ended and set(ended) == {200}, "last answers of the connections closed: %r" % ended)
+        for b in busy:
+            b.c.close()
+        release(srv, held)
+
+
+def test_reserved_slots_stalled_while_busy():
+    """Stalled health responses and a queue that is never empty: 503, and 200 after 5 seconds."""
+    with Server() as srv:
+        held = hold(srv, 124)
+        busy = [Busy(srv, "/plain"), Busy(srv, "/plain")]
+        pump(busy, 0.3)
+        # Only now: the general slots are taken, so these two get the reserved ones.
+        stuck = [srv.client(rcvbuf=4096), srv.client(rcvbuf=4096)]
+        for s in stuck:
+            s.send(request_bytes("GET", "/ready?big=1") * STALL)
+            pump(busy, 0.3)
+            check(select.select([s.sock], [], [], 0)[0], "no response to a health check")
+        end = time.monotonic() + 5.2
+        while time.monotonic() < end:
+            pump(busy, 0.2)
+            status = health_among(srv, busy)[0]
+            check(status in (200, 503), "status %d" % status)
+        for _ in range(3):
+            expect(health_among(srv, busy), 200, b"ok")
+        for b in busy:
+            b.c.close()
+        release(srv, held)
+        check(srv.stat()[5] >= 1, "no stalled response was closed")
+
+
 def test_connection_table_full():
     with Server() as srv:
         idle = [srv.client() for _ in range(448)]

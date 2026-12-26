@@ -85,7 +85,7 @@ proof auto rule=func_sig target=35 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=36 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=37 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=38 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=39 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=39 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=40 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=41 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=42 lo=1 hi=i64 witness=i64
@@ -777,12 +777,16 @@ $f24_v1 = Call 21(%c, 1)  # _cstate
 $f24_t3 = Call 9(%c)  # _cb
 $f24_t2 = Add $f24_t3 2
 RegionStore i64x1 2 $f24_t2 %now
+# sg(_cb(c) + C_AUX, 0)
+$f24_t5 = Call 9(%c)  # _cb
+$f24_t4 = Add $f24_t5 3
+RegionStore i64x1 2 $f24_t4 0
 # _mask(c, 1)
-$f24_v4 = Call 22(%c, 1)  # _mask
+$f24_v6 = Call 22(%c, 1)  # _mask
 # _arm(now + g(G_C3))
-$f24_t7 = RegionLoad i64x1 2 26
-$f24_t6 = Add %now $f24_t7
-$f24_v5 = Call 13($f24_t6)  # _arm
+$f24_t9 = RegionLoad i64x1 2 26
+$f24_t8 = Add %now $f24_t9
+$f24_v7 = Call 13($f24_t8)  # _arm
 # return 0
 Return 0
 End 0
@@ -1052,48 +1056,79 @@ Func 31
 local %s = 0
 local %at = 1
 local %ctx = 2
-local %ka = 3
-local %span = 4
-local %flags = 5
-local %used = 6
+local %flags = 3
+local %used = 4
+local %more = 5
+local %sc0 = 6
+local %ka = 7
+local %span = 8
 
 # at = _sb(s)
 %at = Call 8(%s)  # _sb
 # ctx = _ctx(s)
 %ctx = Call 11(%s)  # _ctx
+# flags = g(at + S_FLAGS)
+$f31_t1 = Add %at 10
+%flags = RegionLoad i64x1 2 $f31_t1
+# used = consumed(ctx)
+%used = Call enzy_wire::consumed(%ctx)
+# more = 0
+%more = 0
+# if g(at + S_FILL) > g(at + S_RX) + used:
+$f31_t3 = Add %at 4
+$f31_t2 = RegionLoad i64x1 2 $f31_t3
+$f31_t6 = Add %at 3
+$f31_t5 = RegionLoad i64x1 2 $f31_t6
+$f31_t4 = Add $f31_t5 %used
+$f31_m7 = CmpGt $f31_t2 $f31_t4
+If $f31_m7
+  # more = 1
+  %more = 1
+  # if (flags & F_RESV) != 0 and g(G_WANT) == g(G_TURN):
+  %sc0 = 0
+  $f31_t9 = BitAnd %flags 1
+  $f31_m10 = CmpEq $f31_t9 0
+  $f31_m11 = MaskNot $f31_m10
+  If $f31_m11
+    $f31_t12 = RegionLoad i64x1 2 30
+    $f31_t13 = RegionLoad i64x1 2 7
+    $f31_m14 = CmpEq $f31_t12 $f31_t13
+    If $f31_m14
+      %sc0 = 1
+    End
+  End
+  $f31_m15 = CmpEq %sc0 1
+  If $f31_m15
+    # sg(G_WANT, 0)
+    RegionStore i64x1 2 30 0
+    # setmeta(ctx + 4, 0)
+    $f31_t16 = Add %ctx 4
+    RegionStore i64x1 1 $f31_t16 0
+  End
+End
 # ka = meta(ctx + 4)
-$f31_t1 = Add %ctx 4
-%ka = RegionLoad i64x1 1 $f31_t1
+$f31_t17 = Add %ctx 4
+%ka = RegionLoad i64x1 1 $f31_t17
 # span = finish(ctx)
 %span = Call enzy_wire::finish(%ctx)
 # if ka == 0:
-$f31_m2 = CmpEq %ka 0
-If $f31_m2
-  # flags = g(at + S_FLAGS)
-  $f31_t3 = Add %at 10
-  %flags = RegionLoad i64x1 2 $f31_t3
-  # used = consumed(ctx)
-  %used = Call enzy_wire::consumed(%ctx)
-  # if g(at + S_FILL) > g(at + S_RX) + used:
-  $f31_t5 = Add %at 4
-  $f31_t4 = RegionLoad i64x1 2 $f31_t5
-  $f31_t8 = Add %at 3
-  $f31_t7 = RegionLoad i64x1 2 $f31_t8
-  $f31_t6 = Add $f31_t7 %used
-  $f31_m9 = CmpGt $f31_t4 $f31_t6
-  If $f31_m9
+$f31_m18 = CmpEq %ka 0
+If $f31_m18
+  # if more == 1:
+  $f31_m19 = CmpEq %more 1
+  If $f31_m19
     # _flags(s, flags | F_LINGER)
-    $f31_t11 = BitOr %flags 4
-    $f31_v10 = Call 18(%s, $f31_t11)  # _flags
+    $f31_t21 = BitOr %flags 4
+    $f31_v20 = Call 18(%s, $f31_t21)  # _flags
   Else
     # _flags(s, flags | F_CLOSE)
-    $f31_t13 = BitOr %flags 8
-    $f31_v12 = Call 18(%s, $f31_t13)  # _flags
+    $f31_t23 = BitOr %flags 8
+    $f31_v22 = Call 18(%s, $f31_t23)  # _flags
   End
 End
 # return _send(s, span)
-$f31_t14 = Call 29(%s, %span)  # _send
-Return $f31_t14
+$f31_t24 = Call 29(%s, %span)  # _send
+Return $f31_t24
 End 0
 
 # func 32: sent(s)
@@ -1532,18 +1567,19 @@ End
 Return %best
 End 0
 
-# func 39: stalled_send(skip)
+# func 39: stalled_send(skip, resv)
 Func 39
 local %skip = 0
-local %now = 1
-local %stall = 2
-local %best = 3
-local %when = 4
-local %i = 5
-local %at = 6
-local %sc0 = 7
-local %t = 8
-local %sc1 = 9
+local %resv = 1
+local %now = 2
+local %stall = 3
+local %best = 4
+local %when = 5
+local %i = 6
+local %at = 7
+local %sc0 = 8
+local %t = 9
+local %sc1 = 10
 
 # now = g(G_NOW)
 %now = RegionLoad i64x1 2 3
@@ -1562,7 +1598,7 @@ Block
     BrIf $f39_m2 1
     # at = _sb(i)
     %at = Call 8(%i)  # _sb
-    # if g(at + S_ST) == ST_SEND and i != skip and (g(at + S_FLAGS) & F_RESV) == 0:
+    # if g(at + S_ST) == ST_SEND and i != skip and (g(at + S_FLAGS) & F_RESV) == resv:
     %sc0 = 0
     $f39_t5 = Add %at 0
     $f39_t4 = RegionLoad i64x1 2 $f39_t5
@@ -1574,7 +1610,7 @@ Block
         $f39_t11 = Add %at 10
         $f39_t10 = RegionLoad i64x1 2 $f39_t11
         $f39_t9 = BitAnd $f39_t10 1
-        $f39_m12 = CmpEq $f39_t9 0
+        $f39_m12 = CmpEq $f39_t9 %resv
         If $f39_m12
           %sc0 = 1
         End
@@ -1657,8 +1693,8 @@ If $f40_m3
     # return 1
     Return 1
   End
-  # v = _stalled_send(s)
-  %v = Call 39(%s)  # _stalled_send
+  # v = _stalled_send(s, 0)
+  %v = Call 39(%s, 0)  # _stalled_send
   # if v >= 0:
   $f40_m13 = CmpLt %v 0
   $f40_m14 = MaskNot $f40_m13
@@ -2166,16 +2202,22 @@ If $f44_m22
   # return best
   Return %best
 End
-# v = _stalled_send(-1)
-%v = Call 39(-1)  # _stalled_send
-# if v >= 0:
+# v = _stalled_send(-1, 0)
+%v = Call 39(-1, 0)  # _stalled_send
+# if v < 0:
 $f44_m28 = CmpLt %v 0
-$f44_m29 = MaskNot $f44_m28
-If $f44_m29
+If $f44_m28
+  # v = _stalled_send(-1, F_RESV)
+  %v = Call 39(-1, 1)  # _stalled_send
+End
+# if v >= 0:
+$f44_m29 = CmpLt %v 0
+$f44_m30 = MaskNot $f44_m29
+If $f44_m30
   # _inc(G_EVINC, 1)
-  $f44_v30 = Call 12(21, 1)  # _inc
+  $f44_v31 = Call 12(21, 1)  # _inc
   # _drop(v)
-  $f44_v31 = Call 26(%v)  # _drop
+  $f44_v32 = Call 26(%v)  # _drop
   # return v
   Return %v
 End
@@ -2254,12 +2296,13 @@ End 0
 Func 46
 local %c = 0
 local %s = 1
-local %fd = 2
-local %n = 3
-local %at = 4
-local %now = 5
-local %ctx = 6
-local %r = 7
+local %at = 2
+local %now = 3
+local %since = 4
+local %fd = 5
+local %n = 6
+local %ctx = 7
+local %r = 8
 
 # s = _free_slot()
 %s = Call 43()  # _free_slot
@@ -2270,44 +2313,71 @@ If $f46_m1
   $f46_t2 = RegionLoad i64x1 2 9
   $f46_m3 = CmpGt $f46_t2 0
   If $f46_m3
-    # return 0
-    Return 0
+    # at = _cb(c) + C_AUX
+    $f46_t4 = Call 9(%c)  # _cb
+    %at = Add $f46_t4 3
+    # now = g(G_NOW)
+    %now = RegionLoad i64x1 2 3
+    # since = g(at)
+    %since = RegionLoad i64x1 2 %at
+    # if since == 0:
+    $f46_m5 = CmpEq %since 0
+    If $f46_m5
+      # since = now
+      %since = %now
+      # sg(at, now)
+      RegionStore i64x1 2 %at %now
+    End
+    # if now - since < 250:
+    $f46_t6 = Sub %now %since
+    $f46_m7 = CmpLt $f46_t6 250
+    If $f46_m7
+      # sg(G_WANT, g(G_TURN))
+      $f46_t8 = RegionLoad i64x1 2 7
+      RegionStore i64x1 2 30 $f46_t8
+      # return 0
+      Return 0
+    End
   End
   # _make_room()
-  $f46_v4 = Call 44()  # _make_room
+  $f46_v9 = Call 44()  # _make_room
   # s = _free_slot()
   %s = Call 43()  # _free_slot
 End
 # if s < 0:
-$f46_m5 = CmpLt %s 0
-If $f46_m5
+$f46_m10 = CmpLt %s 0
+If $f46_m10
   # _busy(c)
-  $f46_v6 = Call 45(%c)  # _busy
+  $f46_v11 = Call 45(%c)  # _busy
   # return 0
   Return 0
 End
 # fd = g(_cb(c) + C_FD) - 1
-$f46_t9 = Call 9(%c)  # _cb
-$f46_t8 = Add $f46_t9 0
-$f46_t7 = RegionLoad i64x1 2 $f46_t8
-%fd = Sub $f46_t7 1
+$f46_t14 = Call 9(%c)  # _cb
+$f46_t13 = Add $f46_t14 0
+$f46_t12 = RegionLoad i64x1 2 $f46_t13
+%fd = Sub $f46_t12 1
 # n = sys_read(fd, _base(s), REQ_CAP)
-$f46_a10 = Add %fd 0
-$f46_t11 = Call 10(%s)  # _base
-$f46_a12 = Add 524288 0
-%n = SysRead i64x1 a=$f46_a10 b=0 c=$f46_t11 d=$f46_a12
+$f46_a15 = Add %fd 0
+$f46_t16 = Call 10(%s)  # _base
+$f46_a17 = Add 524288 0
+%n = SysRead i64x1 a=$f46_a15 b=0 c=$f46_t16 d=$f46_a17
 # if n == EAGAIN:
-$f46_m13 = CmpEq %n -11
-If $f46_m13
+$f46_m18 = CmpEq %n -11
+If $f46_m18
+  # sg(_cb(c) + C_AUX, 0)
+  $f46_t20 = Call 9(%c)  # _cb
+  $f46_t19 = Add $f46_t20 3
+  RegionStore i64x1 2 $f46_t19 0
   # return 0
   Return 0
 End
 # if n <= 0:
-$f46_m14 = CmpGt %n 0
-$f46_m15 = MaskNot $f46_m14
-If $f46_m15
+$f46_m21 = CmpGt %n 0
+$f46_m22 = MaskNot $f46_m21
+If $f46_m22
   # _close(c)
-  $f46_v16 = Call 23(%c)  # _close
+  $f46_v23 = Call 23(%c)  # _close
   # return 0
   Return 0
 End
@@ -2316,44 +2386,44 @@ End
 # now = g(G_NOW)
 %now = RegionLoad i64x1 2 3
 # sg(at + S_CONN, c)
-$f46_t17 = Add %at 1
-RegionStore i64x1 2 $f46_t17 %c
+$f46_t24 = Add %at 1
+RegionStore i64x1 2 $f46_t24 %c
 # sg(at + S_RX, 0)
-$f46_t18 = Add %at 3
-RegionStore i64x1 2 $f46_t18 0
-# sg(at + S_FILL, n)
-$f46_t19 = Add %at 4
-RegionStore i64x1 2 $f46_t19 %n
-# sg(at + S_START, now)
-$f46_t20 = Add %at 5
-RegionStore i64x1 2 $f46_t20 %now
-# sg(at + S_DL, now + g(G_C1))
-$f46_t21 = Add %at 6
-$f46_t23 = RegionLoad i64x1 2 24
-$f46_t22 = Add %now $f46_t23
-RegionStore i64x1 2 $f46_t21 $f46_t22
-# sg(at + S_TURN, 0)
-$f46_t24 = Add %at 9
-RegionStore i64x1 2 $f46_t24 0
-# sg(at + S_FLAGS, 0)
-$f46_t25 = Add %at 10
+$f46_t25 = Add %at 3
 RegionStore i64x1 2 $f46_t25 0
+# sg(at + S_FILL, n)
+$f46_t26 = Add %at 4
+RegionStore i64x1 2 $f46_t26 %n
+# sg(at + S_START, now)
+$f46_t27 = Add %at 5
+RegionStore i64x1 2 $f46_t27 %now
+# sg(at + S_DL, now + g(G_C1))
+$f46_t28 = Add %at 6
+$f46_t30 = RegionLoad i64x1 2 24
+$f46_t29 = Add %now $f46_t30
+RegionStore i64x1 2 $f46_t28 $f46_t29
+# sg(at + S_TURN, 0)
+$f46_t31 = Add %at 9
+RegionStore i64x1 2 $f46_t31 0
+# sg(at + S_FLAGS, 0)
+$f46_t32 = Add %at 10
+RegionStore i64x1 2 $f46_t32 0
 # _state(s, ST_RECV)
-$f46_v26 = Call 17(%s, 1)  # _state
+$f46_v33 = Call 17(%s, 1)  # _state
 # _cstate(c, CS_BUSY)
-$f46_v27 = Call 21(%c, 2)  # _cstate
+$f46_v34 = Call 21(%c, 2)  # _cstate
 # sg(_cb(c) + C_AUX, s)
-$f46_t29 = Call 9(%c)  # _cb
-$f46_t28 = Add $f46_t29 3
-RegionStore i64x1 2 $f46_t28 %s
+$f46_t36 = Call 9(%c)  # _cb
+$f46_t35 = Add $f46_t36 3
+RegionStore i64x1 2 $f46_t35 %s
 # ctx = _ctx(s)
 %ctx = Call 11(%s)  # _ctx
 # reset(ctx, 0)
-$f46_v30 = Call enzy_wire::reset(%ctx, 0)
+$f46_v37 = Call enzy_wire::reset(%ctx, 0)
 # r = feed(ctx, n)
 %r = Call enzy_wire::feed(%ctx, %n)
 # _after_feed(s, r, 1)
-$f46_v31 = Call 41(%s, %r, 1)  # _after_feed
+$f46_v38 = Call 41(%s, %r, 1)  # _after_feed
 # return 0
 Return 0
 End 0
