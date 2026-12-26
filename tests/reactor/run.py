@@ -482,6 +482,24 @@ def test_full_slots():
         check(stat[3] == 8 and stat[5] == 0, "stat %r" % stat)
 
 
+def test_full_slots_concurrent_health():
+    with Server() as srv:
+        held = hold(srv, 126)
+        health_clients = [srv.client() for _ in range(24)]
+        plain_clients = [srv.client() for _ in range(8)]
+        hreq = request_bytes("GET", "/health")
+        preq = request_bytes("GET", "/plain")
+        for c in health_clients:
+            c.send(hreq)
+        for c in plain_clients:
+            c.send(preq)
+        for c in health_clients:
+            expect(c.response(), 200, b"ok")
+        for c in plain_clients:
+            refused(c)
+        release(srv, held)
+
+
 def test_full_slots_evicts_partial_requests():
     with Server() as srv:
         held = hold(srv, 125)
