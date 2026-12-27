@@ -13,11 +13,15 @@ import region openapi.src 3
 import region openapi.out 4
 import region openapi.pool 5
 import region openapi.meta 6
-export region cli.arg 7
+import region enzy_sql.src 7
+import region enzy_sql.out 8
+import region enzy_sql.t 9
+export region cli.arg 10
 
 import func enzy_gen::run 0
 import func enzy_build::run 1
-export func enzy_cli::main 2
+import func enzy_sql::run 2
+export func enzy_cli::main 3
 
 const ARG_BYTES = 128
 
@@ -29,25 +33,30 @@ proof auto rule=region_decl target=3 lo=0 hi=1048576 witness=u8:plain
 proof auto rule=region_decl target=4 lo=0 hi=1048576 witness=u8:plain
 proof auto rule=region_decl target=5 lo=0 hi=524288 witness=u8:plain
 proof auto rule=region_decl target=6 lo=0 hi=65536 witness=i64:plain
-proof auto rule=region_decl target=7 lo=0 hi=ARG_BYTES witness=u8:plain
+proof auto rule=region_decl target=7 lo=0 hi=2056000 witness=u8:plain
+proof auto rule=region_decl target=8 lo=0 hi=12500000 witness=u8:plain
+proof auto rule=region_decl target=9 lo=0 hi=344000 witness=i64:plain
+proof auto rule=region_decl target=10 lo=0 hi=ARG_BYTES witness=u8:plain
 
 proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=2 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=0 hi=0 witness=i64
 
 func_region_effect func=0 slots=0..=6 pre=owned post=owned
 func_region_effect func=1 slots=0..=6 pre=owned post=owned
-func_region_effect func=2 slots=0..=7 pre=owned post=owned
+func_region_effect func=2 slots=7..=9 pre=owned post=owned
+func_region_effect func=3 slots=0..=10 pre=owned post=owned
 
 data seg 0 {
-  USAGE = "usage: enzy <gen|build> [options] FILE.rul...\n"
+  USAGE = "usage: enzy <gen|build|sql> [options] ...\n"
 }
 
 Func enzy_cli::main
 local %i = 0
 local %fd = 1
 local %code = 2
-RegionNew u8x1 7 ARG_BYTES
+RegionNew u8x1 10 ARG_BYTES
 %fd = 2
 %code = 2
 $argc = SysArgc i64x1 a=0 b=0
@@ -55,13 +64,13 @@ $some = CmpGt $argc 0
 If $some
   $z = ConstI64 0
   $max = ConstI64 ARG_BYTES
-  $n = SysArgv $z 7 $z $max
-  # subcommand "gen"
+  $n = SysArgv $z 10 $z $max
+  # subcommands "gen" and "sql"
   $len3 = CmpEq $n 3
   If $len3
-    $c0 = RegionLoad u8x1 7 0
-    $c1 = RegionLoad u8x1 7 1
-    $c2 = RegionLoad u8x1 7 2
+    $c0 = RegionLoad u8x1 10 0
+    $c1 = RegionLoad u8x1 10 1
+    $c2 = RegionLoad u8x1 10 2
     $w0 = Cast $c0
     $w1 = Cast $c1
     $w2 = Cast $c2
@@ -74,15 +83,24 @@ If $some
       $r = Call enzy_gen::run(1)
       _ = SysExit $r
     End
+    $s0 = CmpEq $w0 115
+    $s1 = CmpEq $w1 113
+    $s2 = CmpEq $w2 108
+    $sq = MaskAnd $s0 $s1
+    $sql = MaskAnd $sq $s2
+    If $sql
+      $rs = Call enzy_sql::run(1)
+      _ = SysExit $rs
+    End
   End
   # subcommand "build"
   $len5 = CmpEq $n 5
   If $len5
-    $b0 = RegionLoad u8x1 7 0
-    $b1 = RegionLoad u8x1 7 1
-    $b2 = RegionLoad u8x1 7 2
-    $b3 = RegionLoad u8x1 7 3
-    $b4 = RegionLoad u8x1 7 4
+    $b0 = RegionLoad u8x1 10 0
+    $b1 = RegionLoad u8x1 10 1
+    $b2 = RegionLoad u8x1 10 2
+    $b3 = RegionLoad u8x1 10 3
+    $b4 = RegionLoad u8x1 10 4
     $bw0 = Cast $b0
     $bw1 = Cast $b1
     $bw2 = Cast $b2
@@ -105,8 +123,8 @@ If $some
   # "-h"
   $len2 = CmpEq $n 2
   If $len2
-    $h0 = RegionLoad u8x1 7 0
-    $h1 = RegionLoad u8x1 7 1
+    $h0 = RegionLoad u8x1 10 0
+    $h1 = RegionLoad u8x1 10 1
     $hw0 = Cast $h0
     $hw1 = Cast $h1
     $hd = CmpEq $hw0 45
@@ -120,12 +138,12 @@ If $some
   # "--help"
   $len6 = CmpEq $n 6
   If $len6
-    $p0 = RegionLoad u8x1 7 0
-    $p1 = RegionLoad u8x1 7 1
-    $p2 = RegionLoad u8x1 7 2
-    $p3 = RegionLoad u8x1 7 3
-    $p4 = RegionLoad u8x1 7 4
-    $p5 = RegionLoad u8x1 7 5
+    $p0 = RegionLoad u8x1 10 0
+    $p1 = RegionLoad u8x1 10 1
+    $p2 = RegionLoad u8x1 10 2
+    $p3 = RegionLoad u8x1 10 3
+    $p4 = RegionLoad u8x1 10 4
+    $p5 = RegionLoad u8x1 10 5
     $pw0 = Cast $p0
     $pw1 = Cast $p1
     $pw2 = Cast $p2
@@ -156,7 +174,7 @@ Block
     $stop = MaskNot $more
     BrIf $stop 1
     $b = ConstDataLoad u8x1 0 %i
-    RegionStore u8x1 7 %i $b
+    RegionStore u8x1 10 %i $b
     %i = Add %i 1
     Br 0
   End
@@ -164,7 +182,7 @@ End
 $wfd = Add %fd 0
 $off = ConstI64 0
 $len = ConstI64 USAGE.len
-$wr = SysWrite i64x1 a=$wfd b=7 c=$off d=$len
+$wr = SysWrite i64x1 a=$wfd b=10 c=$off d=$len
 $ec = Add %code 0
 _ = SysExit $ec
 Return 2

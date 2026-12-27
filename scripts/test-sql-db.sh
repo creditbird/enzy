@@ -18,8 +18,17 @@ engines=("$@")
 out=build/sql
 mkdir -p "$out"
 
-rul link src/cli/enzy_sql.rul tests/sql/enzy_sql_main.rul -o "$out/cli.rl" >"$out/build.log"
-rul build -o "$out/enzy-sql" "$out/cli.rl" >>"$out/build.log"
+openapi="$RUL_EXT/openapi/openapi.rul"
+if [[ -f "$openapi" ]]; then
+  rul link "$openapi" src/cli/enzy_gen.rul src/cli/enzy_build.rul src/cli/enzy_sql.rul src/cli/enzy_cli.rul \
+    -o "$out/enzy.rl" --entry enzy_cli::main >"$out/build.log"
+  rul build -o "$out/enzy" "$out/enzy.rl" >>"$out/build.log"
+  sql_cmd=("$out/enzy" sql)
+else
+  rul link src/cli/enzy_sql.rul tests/sql/enzy_sql_main.rul -o "$out/cli.rl" >"$out/build.log"
+  rul build -o "$out/enzy-sql" "$out/cli.rl" >>"$out/build.log"
+  sql_cmd=("$out/enzy-sql")
+fi
 
 reset_db() {
   if [[ "$1" == sqlite ]]; then
@@ -39,7 +48,7 @@ db.close()' "$out/roundtrip.db"
 
 failed=0
 for engine in "${engines[@]}"; do
-  "$out/enzy-sql" --engine "$engine" --schema examples/sql/schema.sql \
+  "${sql_cmd[@]}" --engine "$engine" --schema examples/sql/schema.sql \
     --queries examples/sql/queries.sql --out "$out/q_$engine.rul"
   rul check --module "$out/q_$engine.rul" >>"$out/build.log"
   if [[ "$engine" == sqlite ]]; then
