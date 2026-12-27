@@ -5,8 +5,8 @@ All notable changes to **Enzy** will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- `enzy_reactor::drain()` for graceful server shutdown: stops accepting new connections, closes idle keep-alive connections immediately, and forces `Connection: close` without further pipelining on all in-flight requests and responses.
-- `enzy_reactor::stat(8)` returning the total number of active request slots (`ST_RECV`, `ST_QUEUED`, `ST_APP`, `ST_DEFER`, `ST_SEND`).
+- `enzy_reactor::drain()` for graceful server shutdown: stops accepting new connections, closes idle keep-alive connections immediately, and forces `Connection: close` without further pipelining on all in-flight requests and responses. Answered connections close when the client does or after 1 s, so a client that has already sent more still gets its whole answer.
+- `enzy_reactor::stat(8)` returning the total number of active request slots (`ST_RECV`, `ST_QUEUED`, `ST_APP`, `ST_DEFER`, `ST_SEND`), plus the connections that are still closing after `drain()`.
 
 ## [0.1.0] — 2026-12-27
 

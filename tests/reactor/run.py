@@ -76,8 +76,8 @@ class Server:
         if kind is None and not self.expect_exit:
             check(alive, "server exited during the test")
 
-    def client(self, rcvbuf=None):
-        c = Client(self.port, rcvbuf)
+    def client(self, rcvbuf=None, mss=None):
+        c = Client(self.port, rcvbuf, mss)
         self.clients.append(c)
         return c
 
@@ -104,10 +104,12 @@ def request_bytes(method, path, headers=(), body=b"", version="1.1", length=True
 
 
 class Client:
-    def __init__(self, port, rcvbuf=None):
+    def __init__(self, port, rcvbuf=None, mss=None):
         self.sock = socket.socket()
         if rcvbuf:
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
+        if mss:
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, mss)
         self.sock.settimeout(10)
         self.sock.connect(("127.0.0.1", port))
         self.buf = bytearray()
@@ -889,6 +891,32 @@ def test_drain_and_stat8():
         check(rc == 0, "server exited with %d after drain" % rc)
         check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
         check(took < 1.0, "drain exit took too long: %.2f s" % took)
+
+
+# 14
+def test_drain_when_the_client_sent_more():
+    """A request that is already waiting must not cut the answer before it."""
+    with Server(expect_exit=True) as srv:
+        # Segments as small as on a real network keep the server's send buffer small.
+        slow = srv.client(rcvbuf=8192, mss=1460)
+        slow.send(request_bytes("GET", "/big"))
+        check(select.select([slow.sock], [], [], 5)[0], "big response did not start")
+        slow.send(request_bytes("GET", "/plain"))
+        time.sleep(0.05)
+        check(srv.stat()[8] == 2, "the big response is not waiting for its client")
+        expect(srv.client().request("POST", "/drain"), 200)
+
+        # The server hands over the last part before the client has read it.
+        while len(slow.buf) < len(BIG):
+            check(slow.more() > 0, "big response truncated at %d bytes" % len(slow.buf))
+            time.sleep(0.0005)
+        expect(slow.response(), 200, BIG)
+        slow.eof(seconds=3)
+
+        # A client that never closes holds the exit for one second at most.
+        rc = srv.proc.wait(timeout=2)
+        check(rc == 0, "server exited with %d after drain" % rc)
+        check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
 
 
 def main():
