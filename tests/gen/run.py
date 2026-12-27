@@ -418,7 +418,11 @@ End 0
         "unclosed schema code": (good.replace("# @route", "# @schema A {\n#   x: string\nconst X = 1\n# @route"), "unclosed @schema"),
         "unclosed schema eof": (good + "\n# @schema A {\n#   x: string\n", "unclosed @schema"),
         "nested array type": (good.replace("# @route", "# @schema A { x: array<array<string>> }\n# @route"), "invalid field type"),
+        "nested bare array type": (good.replace("# @route", "# @schema A { x: array<array> }\n# @route"), "invalid field type"),
         "bare array type": (good.replace("# @route", "# @schema A { x: array }\n# @route"), "invalid field type"),
+        "schema name over 106 bytes": (good.replace("# @route", f"# @schema {'S' * 107} {{ x: string }}\n# @route"), "schema name too long"),
+        "schema+field over 110 bytes": (good.replace("# @route", f"# @schema {'S' * 60} {{ {'f' * 51}: string }}\n# @route"), "schema and field name too long"),
+        "schema 106 + field 5 over 110": (good.replace("# @route", f"# @schema {'S' * 106} {{ f1234: string }}\n# @route"), "schema and field name too long"),
         "self cyclic schema": (good.replace("# @route", "# @schema A { a: A }\n# @route"), "cyclic schema"),
         "mutual cyclic schema": (good.replace("# @route", "# @schema A { b: B }\n# @schema B { a: array<A> }\n# @route"), "cyclic schema"),
         "reserved schema name": (good.replace("# @route", "# @schema string { x: integer }\n# @route"), "invalid schema name"),
@@ -651,6 +655,38 @@ End 0
         run("rul", "link", *flags, *RUNTIME, JSON_TAPE,
             str(out_mf / "enzy_schema.gen.rul"), str(p_mf1), str(p_mf2), str(out_mf / "enzy_entry.gen.rul"),
             "-o", str(out_mf / "mf.rl"), "--entry", "app::main")
+    count += 1
+
+    # Boundary exact-fit 128-byte export names (schema len 106 + field len 4; schema len 60 + field len 50)
+    # and schema name starting with 'array' inside array<...> (array<arrayItem>)
+    p_lim = work / "schema_limits.rul"
+    s106 = "S" * 106
+    s60 = "T" * 60
+    f50 = "f" * 50
+    p_lim.write_text(f'''cap 0x0
+export func lim::post 0
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof auto rule=func_region_effect func=0 slot=none pre=owned post=owned
+# @schema arrayItem {{ sku: string }}
+# @schema {s106} {{ f123: string, arr: array<arrayItem>? }}
+# @schema {s60} {{ {f50}: integer }}
+# @route POST /lim
+# @auth scheme="none"
+# @body {s106}
+Func lim::post
+local %ctx = 0
+Return 0
+End 0
+''')
+    out_lim = work / "out_lim"
+    out_lim.mkdir()
+    run(str(ENZY), "gen", "--out", str(out_lim), str(p_lim))
+    run("rul", "check", "--module", str(out_lim / "enzy_schema.gen.rul"))
+    run("rul", "check", "--module", str(out_lim / "enzy_entry.gen.rul"))
+    for flags in ([], ["--optimize"]):
+        run("rul", "link", *flags, *RUNTIME, JSON_TAPE,
+            str(out_lim / "enzy_schema.gen.rul"), str(p_lim), str(out_lim / "enzy_entry.gen.rul"),
+            "-o", str(out_lim / "lim.rl"), "--entry", "app::main")
     count += 1
 
     return count

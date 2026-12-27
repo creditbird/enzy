@@ -44,15 +44,20 @@ run_check() {
 # The `enzy` program. Library modules come first, the entry module last.
 run_cli() {
   echo "[enzy] Building build/enzy..."
-  rul link src/cli/enzy_gen.rul src/cli/enzy_cli.rul -o build/enzy.rl --entry enzy_cli::main
+  local openapi="${RUL_EXT}/openapi/openapi.rul"
+  if [[ ! -f "$openapi" ]]; then
+    echo "[enzy] FAIL: $openapi not found (run ./scripts/build.sh deps or set RUL_EXT)" >&2
+    return 1
+  fi
+  rul link "$openapi" src/cli/enzy_gen.rul src/cli/enzy_build.rul src/cli/enzy_cli.rul -o build/enzy.rl --entry enzy_cli::main
   rul build build/enzy.rl -o build/enzy
 }
 
-# `enzy gen` on the sample application: errors, sockets, router, schema and region sets.
+# `enzy gen` and `enzy build` on the sample application: errors, sockets, router, schema, OpenAPI, build.sh and region sets.
 run_gen_test() {
   run_cli || return 1
   local t
-  for t in run router schema effects; do
+  for t in run router schema effects openapi_build; do
     PYTHONDONTWRITEBYTECODE=1 python3 "tests/gen/$t.py" --enzy build/enzy || return 1
   done
 }

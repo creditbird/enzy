@@ -1,0 +1,2026 @@
+# enzy_build: `enzy build`. Runs `enzy gen` analysis, performs build-time
+# link checks (region ownership, duplicate exports, dependency ordering),
+# writes the generated files, and emits a deterministic build.sh script.
+#
+# run(first): `first` is the SysArgv index of the first argument after "build".
+# Returns 0; input errors exit 1 and usage errors exit 2 from inside.
+cap FS_READ|FS_WRITE|STDIO|DIVERGE
+
+default fg=1 pol=simd
+
+import region gen.text 0
+import region gen.out 1
+import region gen.tab 2
+import region openapi.src 3
+import region openapi.out 4
+import region openapi.pool 5
+import region openapi.meta 6
+
+import func enzy_gen::analyze 0
+import func enzy_gen::write_all 1
+export func enzy_build::run 26
+
+# Proof 1 bounds every loop that carries it.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=4 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=5 lo=0 hi=524288 witness=u8:plain
+proof auto rule=region_decl target=6 lo=0 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=1 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=4 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=12 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=16 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=17 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=18 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=19 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=20 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=21 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=22 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=23 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=24 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=25 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=26 lo=1 hi=i64 witness=i64
+
+func_region_effect func=0 slots=0..=0 pre=owned post=owned
+func_region_effect func=0 slots=1..=1 pre=owned post=owned
+func_region_effect func=0 slots=2..=2 pre=owned post=owned
+func_region_effect func=0 slots=3..=3 pre=owned post=owned
+func_region_effect func=0 slots=4..=4 pre=owned post=owned
+func_region_effect func=0 slots=5..=5 pre=owned post=owned
+func_region_effect func=0 slots=6..=6 pre=owned post=owned
+func_region_effect func=1 slots=0..=0 pre=owned post=owned
+func_region_effect func=1 slots=1..=1 pre=owned post=owned
+func_region_effect func=1 slots=2..=2 pre=owned post=owned
+func_region_effect func=1 slots=3..=3 pre=owned post=owned
+func_region_effect func=1 slots=4..=4 pre=owned post=owned
+func_region_effect func=1 slots=5..=5 pre=owned post=owned
+func_region_effect func=1 slots=6..=6 pre=owned post=owned
+func_region_effect func=2 slots=0..=0 pre=owned post=owned
+func_region_effect func=2 slots=1..=1 pre=owned post=owned
+func_region_effect func=2 slots=2..=2 pre=owned post=owned
+func_region_effect func=2 slots=3..=3 pre=owned post=owned
+func_region_effect func=2 slots=4..=4 pre=owned post=owned
+func_region_effect func=2 slots=5..=5 pre=owned post=owned
+func_region_effect func=2 slots=6..=6 pre=owned post=owned
+func_region_effect func=3 slots=0..=0 pre=owned post=owned
+func_region_effect func=3 slots=1..=1 pre=owned post=owned
+func_region_effect func=3 slots=2..=2 pre=owned post=owned
+func_region_effect func=3 slots=3..=3 pre=owned post=owned
+func_region_effect func=3 slots=4..=4 pre=owned post=owned
+func_region_effect func=3 slots=5..=5 pre=owned post=owned
+func_region_effect func=3 slots=6..=6 pre=owned post=owned
+func_region_effect func=4 slots=0..=0 pre=owned post=owned
+func_region_effect func=4 slots=1..=1 pre=owned post=owned
+func_region_effect func=4 slots=2..=2 pre=owned post=owned
+func_region_effect func=4 slots=3..=3 pre=owned post=owned
+func_region_effect func=4 slots=4..=4 pre=owned post=owned
+func_region_effect func=4 slots=5..=5 pre=owned post=owned
+func_region_effect func=4 slots=6..=6 pre=owned post=owned
+func_region_effect func=5 slots=0..=0 pre=owned post=owned
+func_region_effect func=5 slots=1..=1 pre=owned post=owned
+func_region_effect func=5 slots=2..=2 pre=owned post=owned
+func_region_effect func=5 slots=3..=3 pre=owned post=owned
+func_region_effect func=5 slots=4..=4 pre=owned post=owned
+func_region_effect func=5 slots=5..=5 pre=owned post=owned
+func_region_effect func=5 slots=6..=6 pre=owned post=owned
+func_region_effect func=6 slots=0..=0 pre=owned post=owned
+func_region_effect func=6 slots=1..=1 pre=owned post=owned
+func_region_effect func=6 slots=2..=2 pre=owned post=owned
+func_region_effect func=6 slots=3..=3 pre=owned post=owned
+func_region_effect func=6 slots=4..=4 pre=owned post=owned
+func_region_effect func=6 slots=5..=5 pre=owned post=owned
+func_region_effect func=6 slots=6..=6 pre=owned post=owned
+func_region_effect func=7 slots=0..=0 pre=owned post=owned
+func_region_effect func=7 slots=1..=1 pre=owned post=owned
+func_region_effect func=7 slots=2..=2 pre=owned post=owned
+func_region_effect func=7 slots=3..=3 pre=owned post=owned
+func_region_effect func=7 slots=4..=4 pre=owned post=owned
+func_region_effect func=7 slots=5..=5 pre=owned post=owned
+func_region_effect func=7 slots=6..=6 pre=owned post=owned
+func_region_effect func=8 slots=0..=0 pre=owned post=owned
+func_region_effect func=8 slots=1..=1 pre=owned post=owned
+func_region_effect func=8 slots=2..=2 pre=owned post=owned
+func_region_effect func=8 slots=3..=3 pre=owned post=owned
+func_region_effect func=8 slots=4..=4 pre=owned post=owned
+func_region_effect func=8 slots=5..=5 pre=owned post=owned
+func_region_effect func=8 slots=6..=6 pre=owned post=owned
+func_region_effect func=9 slots=0..=0 pre=owned post=owned
+func_region_effect func=9 slots=1..=1 pre=owned post=owned
+func_region_effect func=9 slots=2..=2 pre=owned post=owned
+func_region_effect func=9 slots=3..=3 pre=owned post=owned
+func_region_effect func=9 slots=4..=4 pre=owned post=owned
+func_region_effect func=9 slots=5..=5 pre=owned post=owned
+func_region_effect func=9 slots=6..=6 pre=owned post=owned
+func_region_effect func=10 slots=0..=0 pre=owned post=owned
+func_region_effect func=10 slots=1..=1 pre=owned post=owned
+func_region_effect func=10 slots=2..=2 pre=owned post=owned
+func_region_effect func=10 slots=3..=3 pre=owned post=owned
+func_region_effect func=10 slots=4..=4 pre=owned post=owned
+func_region_effect func=10 slots=5..=5 pre=owned post=owned
+func_region_effect func=10 slots=6..=6 pre=owned post=owned
+func_region_effect func=11 slots=0..=0 pre=owned post=owned
+func_region_effect func=11 slots=1..=1 pre=owned post=owned
+func_region_effect func=11 slots=2..=2 pre=owned post=owned
+func_region_effect func=11 slots=3..=3 pre=owned post=owned
+func_region_effect func=11 slots=4..=4 pre=owned post=owned
+func_region_effect func=11 slots=5..=5 pre=owned post=owned
+func_region_effect func=11 slots=6..=6 pre=owned post=owned
+func_region_effect func=12 slots=0..=0 pre=owned post=owned
+func_region_effect func=12 slots=1..=1 pre=owned post=owned
+func_region_effect func=12 slots=2..=2 pre=owned post=owned
+func_region_effect func=12 slots=3..=3 pre=owned post=owned
+func_region_effect func=12 slots=4..=4 pre=owned post=owned
+func_region_effect func=12 slots=5..=5 pre=owned post=owned
+func_region_effect func=12 slots=6..=6 pre=owned post=owned
+func_region_effect func=13 slots=0..=0 pre=owned post=owned
+func_region_effect func=13 slots=1..=1 pre=owned post=owned
+func_region_effect func=13 slots=2..=2 pre=owned post=owned
+func_region_effect func=13 slots=3..=3 pre=owned post=owned
+func_region_effect func=13 slots=4..=4 pre=owned post=owned
+func_region_effect func=13 slots=5..=5 pre=owned post=owned
+func_region_effect func=13 slots=6..=6 pre=owned post=owned
+func_region_effect func=14 slots=0..=0 pre=owned post=owned
+func_region_effect func=14 slots=1..=1 pre=owned post=owned
+func_region_effect func=14 slots=2..=2 pre=owned post=owned
+func_region_effect func=14 slots=3..=3 pre=owned post=owned
+func_region_effect func=14 slots=4..=4 pre=owned post=owned
+func_region_effect func=14 slots=5..=5 pre=owned post=owned
+func_region_effect func=14 slots=6..=6 pre=owned post=owned
+func_region_effect func=15 slots=0..=0 pre=owned post=owned
+func_region_effect func=15 slots=1..=1 pre=owned post=owned
+func_region_effect func=15 slots=2..=2 pre=owned post=owned
+func_region_effect func=15 slots=3..=3 pre=owned post=owned
+func_region_effect func=15 slots=4..=4 pre=owned post=owned
+func_region_effect func=15 slots=5..=5 pre=owned post=owned
+func_region_effect func=15 slots=6..=6 pre=owned post=owned
+func_region_effect func=16 slots=0..=0 pre=owned post=owned
+func_region_effect func=16 slots=1..=1 pre=owned post=owned
+func_region_effect func=16 slots=2..=2 pre=owned post=owned
+func_region_effect func=16 slots=3..=3 pre=owned post=owned
+func_region_effect func=16 slots=4..=4 pre=owned post=owned
+func_region_effect func=16 slots=5..=5 pre=owned post=owned
+func_region_effect func=16 slots=6..=6 pre=owned post=owned
+func_region_effect func=17 slots=0..=0 pre=owned post=owned
+func_region_effect func=17 slots=1..=1 pre=owned post=owned
+func_region_effect func=17 slots=2..=2 pre=owned post=owned
+func_region_effect func=17 slots=3..=3 pre=owned post=owned
+func_region_effect func=17 slots=4..=4 pre=owned post=owned
+func_region_effect func=17 slots=5..=5 pre=owned post=owned
+func_region_effect func=17 slots=6..=6 pre=owned post=owned
+func_region_effect func=18 slots=0..=0 pre=owned post=owned
+func_region_effect func=18 slots=1..=1 pre=owned post=owned
+func_region_effect func=18 slots=2..=2 pre=owned post=owned
+func_region_effect func=18 slots=3..=3 pre=owned post=owned
+func_region_effect func=18 slots=4..=4 pre=owned post=owned
+func_region_effect func=18 slots=5..=5 pre=owned post=owned
+func_region_effect func=18 slots=6..=6 pre=owned post=owned
+func_region_effect func=19 slots=0..=0 pre=owned post=owned
+func_region_effect func=19 slots=1..=1 pre=owned post=owned
+func_region_effect func=19 slots=2..=2 pre=owned post=owned
+func_region_effect func=19 slots=3..=3 pre=owned post=owned
+func_region_effect func=19 slots=4..=4 pre=owned post=owned
+func_region_effect func=19 slots=5..=5 pre=owned post=owned
+func_region_effect func=19 slots=6..=6 pre=owned post=owned
+func_region_effect func=20 slots=0..=0 pre=owned post=owned
+func_region_effect func=20 slots=1..=1 pre=owned post=owned
+func_region_effect func=20 slots=2..=2 pre=owned post=owned
+func_region_effect func=20 slots=3..=3 pre=owned post=owned
+func_region_effect func=20 slots=4..=4 pre=owned post=owned
+func_region_effect func=20 slots=5..=5 pre=owned post=owned
+func_region_effect func=20 slots=6..=6 pre=owned post=owned
+func_region_effect func=21 slots=0..=0 pre=owned post=owned
+func_region_effect func=21 slots=1..=1 pre=owned post=owned
+func_region_effect func=21 slots=2..=2 pre=owned post=owned
+func_region_effect func=21 slots=3..=3 pre=owned post=owned
+func_region_effect func=21 slots=4..=4 pre=owned post=owned
+func_region_effect func=21 slots=5..=5 pre=owned post=owned
+func_region_effect func=21 slots=6..=6 pre=owned post=owned
+func_region_effect func=22 slots=0..=0 pre=owned post=owned
+func_region_effect func=22 slots=1..=1 pre=owned post=owned
+func_region_effect func=22 slots=2..=2 pre=owned post=owned
+func_region_effect func=22 slots=3..=3 pre=owned post=owned
+func_region_effect func=22 slots=4..=4 pre=owned post=owned
+func_region_effect func=22 slots=5..=5 pre=owned post=owned
+func_region_effect func=22 slots=6..=6 pre=owned post=owned
+func_region_effect func=23 slots=0..=0 pre=owned post=owned
+func_region_effect func=23 slots=1..=1 pre=owned post=owned
+func_region_effect func=23 slots=2..=2 pre=owned post=owned
+func_region_effect func=23 slots=3..=3 pre=owned post=owned
+func_region_effect func=23 slots=4..=4 pre=owned post=owned
+func_region_effect func=23 slots=5..=5 pre=owned post=owned
+func_region_effect func=23 slots=6..=6 pre=owned post=owned
+func_region_effect func=24 slots=0..=0 pre=owned post=owned
+func_region_effect func=24 slots=1..=1 pre=owned post=owned
+func_region_effect func=24 slots=2..=2 pre=owned post=owned
+func_region_effect func=24 slots=3..=3 pre=owned post=owned
+func_region_effect func=24 slots=4..=4 pre=owned post=owned
+func_region_effect func=24 slots=5..=5 pre=owned post=owned
+func_region_effect func=24 slots=6..=6 pre=owned post=owned
+func_region_effect func=25 slots=0..=0 pre=owned post=owned
+func_region_effect func=25 slots=1..=1 pre=owned post=owned
+func_region_effect func=25 slots=2..=2 pre=owned post=owned
+func_region_effect func=25 slots=3..=3 pre=owned post=owned
+func_region_effect func=25 slots=4..=4 pre=owned post=owned
+func_region_effect func=25 slots=5..=5 pre=owned post=owned
+func_region_effect func=25 slots=6..=6 pre=owned post=owned
+func_region_effect func=26 slots=0..=0 pre=owned post=owned
+func_region_effect func=26 slots=1..=1 pre=owned post=owned
+func_region_effect func=26 slots=2..=2 pre=owned post=owned
+func_region_effect func=26 slots=3..=3 pre=owned post=owned
+func_region_effect func=26 slots=4..=4 pre=owned post=owned
+func_region_effect func=26 slots=5..=5 pre=owned post=owned
+func_region_effect func=26 slots=6..=6 pre=owned post=owned
+
+# Constant bytes. Offsets used in the code are relative to segment 0.
+data seg 0 {
+  K0 = hex "67656e657261746564206275696c642e736820657863656564732034204d6942206c696d69740a"  # offset 0, length 39
+  K1 = hex "3a20"  # offset 39, length 2
+  K2 = hex "6a736f6e2e737263"  # offset 41, length 8
+  K3 = hex "6a736f6e2e74617065"  # offset 49, length 9
+  K4 = hex "6a736f6e2e737461636b"  # offset 58, length 10
+  K5 = hex "6a736f6e2e6f7574"  # offset 68, length 8
+  K6 = hex "7061746820636f6e7461696e73206c696e6520627265616b206f72204e554c"  # offset 76, length 31
+  K7 = hex "6475706c696361746520696e7075742066696c65"  # offset 107, length 20
+  K8 = hex "72756e74696d6520726567696f6e2063616e6e6f74206265206578706f7274656420627920616e206170706c69636174696f6e206d6f64756c65"  # offset 127, length 58
+  K9 = hex "726567696f6e206578706f72746564206279206d6f7265207468616e206f6e65206d6f64756c65"  # offset 185, length 39
+  K10 = hex "696d706f7274656420726567696f6e206973206e6f74206578706f7274656420627920616e7920696e707574206d6f64756c65"  # offset 224, length 51
+  K11 = hex "6d6f64756c6520696d706f72747320656e7a795f736368656d613a3a2a20627574206e6f2027232040736368656d612720776173206465636c61726564"  # offset 275, length 61
+  K12 = hex "6475706c6963617465206578706f727465642066756e6374696f6e206163726f7373206d6f64756c6573"  # offset 336, length 42
+  K13 = hex "6379636c6963206d6f64756c6520646570656e64656e6379"  # offset 378, length 24
+  K14 = hex "746f6f206d616e7920726567696f6e7320666f7220612052756c2062696e61727920286d6178203634290a"  # offset 402, length 43
+  K15 = hex "275c2727"  # offset 445, length 4
+  K16 = hex "23212f7573722f62696e2f656e76207368"  # offset 449, length 17
+  K17 = hex "232047656e6572617465642062792060656e7a79206275696c64602e20446f206e6f7420656469743b2072756e20697420616761696e206166746572206368616e67696e6720746865206170706c69636174696f6e2e"  # offset 466, length 86
+  K18 = hex "736574202d6575"  # offset 552, length 7
+  K19 = hex "4f50543d222d2d6f7074696d697a6522"  # offset 559, length 16
+  K20 = hex "4f50543d2222"  # offset 575, length 6
+  K21 = hex "42494e5f4e414d453d22"  # offset 581, length 10
+  K22 = hex "617070"  # offset 591, length 3
+  K23 = hex "22"  # offset 594, length 1
+  K24 = hex "7768696c65205b2022242322202d67742030205d3b20646f"  # offset 595, length 24
+  K25 = hex "202063617365202224312220696e"  # offset 619, length 14
+  K26 = hex "202020202d2d6f7074696d697a6529204f50543d222d2d6f7074696d697a6522203b3b"  # offset 633, length 35
+  K27 = hex "202020202d2d706c61696e29204f50543d2222203b3b"  # offset 668, length 22
+  K28 = hex "202020202d6f7c2d2d6f757429"  # offset 690, length 13
+  K29 = hex "2020202020207368696674"  # offset 703, length 11
+  K30 = hex "2020202020205b2022242322202d67742030205d207c7c207b206563686f202275736167653a206275696c642e7368205b2d2d706c61696e7c2d2d6f7074696d697a655d205b2d6f2042494e5d22203e26323b206578697420323b207d"  # offset 714, length 93
+  K31 = hex "20202020202042494e5f4e414d453d22243122"  # offset 807, length 19
+  K32 = hex "2020202020203b3b"  # offset 826, length 8
+  K33 = hex "202020202d687c2d2d68656c7029"  # offset 834, length 14
+  K34 = hex "2020202020206563686f202275736167653a206275696c642e7368205b2d2d706c61696e7c2d2d6f7074696d697a655d205b2d6f2042494e5d22"  # offset 848, length 58
+  K35 = hex "202020202020657869742030"  # offset 906, length 12
+  K36 = hex "202020202a29"  # offset 918, length 6
+  K37 = hex "2020202020206563686f2022756e6b6e6f776e20617267756d656e743a20243122203e2632"  # offset 924, length 37
+  K38 = hex "202020202020657869742032"  # offset 961, length 12
+  K39 = hex "202065736163"  # offset 973, length 6
+  K40 = hex "20207368696674"  # offset 979, length 7
+  K41 = hex "646f6e65"  # offset 986, length 4
+  K42 = hex "5343524950545f4449523d2224286364202224286469726e616d6520222430222922202626207077642922"  # offset 990, length 43
+  K43 = hex "454e5a595f524f4f543d22247b454e5a595f524f4f543a2d2e7d22"  # offset 1033, length 27
+  K44 = hex "52554c5f5354444c49423d22247b52554c5f5354444c49423a2d247b454e5a595f524f4f547d2f6275696c642f646570732f72756c2f7374646c69627d22"  # offset 1060, length 62
+  K45 = hex "52554c3d22247b52554c3a2d72756c7d22"  # offset 1122, length 17
+  K46 = hex "6361736520222442494e5f4e414d452220696e"  # offset 1139, length 19
+  K47 = hex "20202a2f2a29204f55545f42494e3d222442494e5f4e414d4522203b3b"  # offset 1158, length 29
+  K48 = hex "20202a29204f55545f42494e3d22247b5343524950545f4449527d2f247b42494e5f4e414d457d22203b3b"  # offset 1187, length 43
+  K49 = hex "65736163"  # offset 1230, length 4
+  K50 = hex "4f55545f524c3d22247b4f55545f42494e7d2e726c22"  # offset 1234, length 22
+  K51 = hex "222452554c22206c696e6b20244f5054205c"  # offset 1256, length 18
+  K52 = hex "202022247b454e5a595f524f4f547d2f7372632f776972652f656e7a795f776972652e72756c22205c"  # offset 1274, length 41
+  K53 = hex "202022247b454e5a595f524f4f547d2f7372632f617574682f656e7a795f617574682e72756c22205c"  # offset 1315, length 41
+  K54 = hex "202022247b454e5a595f524f4f547d2f7372632f72656163746f722f656e7a795f72656163746f722e72756c22205c"  # offset 1356, length 47
+  K55 = hex "202022247b52554c5f5354444c49427d2f6a736f6e5f746170652e72756c22205c"  # offset 1403, length 33
+  K56 = hex "202022247b5343524950545f4449527d2f656e7a795f736368656d612e67656e2e72756c22205c"  # offset 1436, length 39
+  K57 = hex "2020"  # offset 1475, length 2
+  K58 = hex "205c"  # offset 1477, length 2
+  K59 = hex "202022247b5343524950545f4449527d2f656e7a795f656e7472792e67656e2e72756c22205c"  # offset 1479, length 38
+  K60 = hex "20202d6f2022244f55545f524c22205c"  # offset 1517, length 16
+  K61 = hex "20202d2d656e747279206170703a3a6d61696e"  # offset 1533, length 19
+  K62 = hex "222452554c22206275696c6420244f50542022244f55545f524c22202d6f2022244f55545f42494e22"  # offset 1552, length 41
+  K63 = hex "746f74616c20696e70757420746f6f206c617267650a"  # offset 1593, length 22
+  K64 = hex "3a2063616e6e6f74206372656174650a"  # offset 1615, length 16
+  K65 = hex "3a207772697465206661696c65640a"  # offset 1631, length 15
+  K66 = hex "6275696c642e7368"  # offset 1646, length 8
+}
+
+# func 2: putc(c)
+Func 2
+local %c = 0
+local %o = 1
+local %lit = 2
+local %off = 3
+local %n = 4
+local %i = 5
+
+# o = g(G_OUT)
+%o = RegionLoad i64x1 2 3
+# if o >= LIMIT_OUT:
+$f2_m1 = CmpLt %o 4194304
+$f2_m2 = MaskNot $f2_m1
+If $f2_m2
+  # lit = L("generated build.sh exceeds 4 MiB limit\n")
+  %lit = 39
+  # off = lit >> 32
+  %off = ShrU %lit 32
+  # n = lit & 4294967295
+  %n = BitAnd %lit 4294967295
+  # for i in range(n):
+  %i = 0
+  Block
+    Loop
+      $f2_m3 = CmpLt %i %n
+      $f2_m4 = MaskNot $f2_m3
+      BrIf $f2_m4 1
+      # setout(i, cbyte(off + i))
+      $f2_t6 = Add %off %i
+      $f2_u7 = ConstDataLoad u8x1 0 $f2_t6
+      $f2_t5 = Cast $f2_u7
+      $f2_b8 = Cast u8x1 $f2_t5
+      RegionStore u8x1 1 %i $f2_b8
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  # sys_write_out(2, 0, n)
+  $f2_a10 = Add 2 0
+  $f2_a11 = Add 0 0
+  $f2_a12 = Add %n 0
+  $f2_s9 = SysWrite i64x1 a=$f2_a10 b=1 c=$f2_a11 d=$f2_a12
+  # sys_exit(1)
+  $f2_a14 = Add 1 0
+  _ = SysExit $f2_a14
+End
+# if g(G_DRYRUN) == 0:
+$f2_t15 = RegionLoad i64x1 2 46
+$f2_m16 = CmpEq $f2_t15 0
+If $f2_m16
+  # setout(o, c)
+  $f2_b17 = Cast u8x1 %c
+  RegionStore u8x1 1 %o $f2_b17
+End
+# tb(G_OUT, o + 1)
+$f2_t18 = Add %o 1
+RegionStore i64x1 2 3 $f2_t18
+# return 0
+Return 0
+End 0
+
+# func 3: puts(lit)
+Func 3
+local %lit = 0
+local %off = 1
+local %n = 2
+local %i = 3
+
+# off = lit >> 32
+%off = ShrU %lit 32
+# n = lit & 4294967295
+%n = BitAnd %lit 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop
+    $f3_m1 = CmpLt %i %n
+    $f3_m2 = MaskNot $f3_m1
+    BrIf $f3_m2 1
+    # _putc(cbyte(off + i))
+    $f3_t5 = Add %off %i
+    $f3_u6 = ConstDataLoad u8x1 0 $f3_t5
+    $f3_t4 = Cast $f3_u6
+    $f3_v3 = Call 2($f3_t4)  # _putc
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 4: line(lit)
+Func 4
+local %lit = 0
+
+# _puts(lit)
+$f4_v1 = Call 3(%lit)  # _puts
+# _putc(10)
+$f4_v2 = Call 2(10)  # _putc
+# return 0
+Return 0
+End 0
+
+# func 5: putsp(sp)
+Func 5
+local %sp = 0
+local %off = 1
+local %n = 2
+local %i = 3
+
+# off = sp >> 32
+%off = ShrU %sp 32
+# n = sp & 4294967295
+%n = BitAnd %sp 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop
+    $f5_m1 = CmpLt %i %n
+    $f5_m2 = MaskNot $f5_m1
+    BrIf $f5_m2 1
+    # _putc(byte(off + i))
+    $f5_t5 = Add %off %i
+    $f5_u6 = RegionLoad u8x1 0 $f5_t5
+    $f5_t4 = Cast $f5_u6
+    $f5_v3 = Call 2($f5_t4)  # _putc
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 6: putn(v)
+Func 6
+local %v = 0
+local %d = 1
+
+# if v < 0:
+$f6_m1 = CmpLt %v 0
+If $f6_m1
+  # _putc(45)
+  $f6_v2 = Call 2(45)  # _putc
+  # v = 0 - v
+  %v = Sub 0 %v
+End
+# d = 1
+%d = 1
+# while v // d >= 10:
+Block
+  Loop
+    $f6_t3 = Div %v %d
+    $f6_m4 = CmpLt $f6_t3 10
+    $f6_m5 = MaskNot $f6_m4
+    $f6_m6 = MaskNot $f6_m5
+    BrIf $f6_m6 1
+    # d = d * 10
+    %d = Mul %d 10
+    Br 0
+  End
+End
+# while d > 0:
+Block
+  Loop
+    $f6_m7 = CmpGt %d 0
+    $f6_m8 = MaskNot $f6_m7
+    BrIf $f6_m8 1
+    # _putc(48 + (v // d) % 10)
+    $f6_t12 = Div %v %d
+    $f6_t11 = Rem $f6_t12 10
+    $f6_t10 = Add 48 $f6_t11
+    $f6_v9 = Call 2($f6_t10)  # _putc
+    # d = d // 10
+    %d = Div %d 10
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 7: msg(lit)
+Func 7
+local %lit = 0
+
+# tb(G_DRYRUN, 0)
+RegionStore i64x1 2 46 0
+# tb(G_OUT, 0)
+RegionStore i64x1 2 3 0
+# _puts(lit)
+$f7_v1 = Call 3(%lit)  # _puts
+# sys_write_out(2, 0, g(G_OUT))
+$f7_a3 = Add 2 0
+$f7_a4 = Add 0 0
+$f7_t5 = RegionLoad i64x1 2 3
+$f7_s2 = SysWrite i64x1 a=$f7_a3 b=1 c=$f7_a4 d=$f7_t5
+# return 0
+Return 0
+End 0
+
+# func 8: fail_mod(m, line, lit, detail)
+Func 8
+local %m = 0
+local %line = 1
+local %lit = 2
+local %detail = 3
+
+# tb(G_DRYRUN, 0)
+RegionStore i64x1 2 46 0
+# tb(G_OUT, 0)
+RegionStore i64x1 2 3 0
+# _putsp(g(MOD + m * 4))
+$f8_t4 = Mul %m 4
+$f8_t3 = Add 100 $f8_t4
+$f8_t2 = RegionLoad i64x1 2 $f8_t3
+$f8_v1 = Call 5($f8_t2)  # _putsp
+# if line > 0:
+$f8_m5 = CmpGt %line 0
+If $f8_m5
+  # _putc(58)
+  $f8_v6 = Call 2(58)  # _putc
+  # _putn(line)
+  $f8_v7 = Call 6(%line)  # _putn
+End
+# _puts(L(": "))
+$f8_v8 = Call 3(167503724546)  # _puts
+# _puts(lit)
+$f8_v9 = Call 3(%lit)  # _puts
+# if detail != 0:
+$f8_m10 = CmpEq %detail 0
+$f8_m11 = MaskNot $f8_m10
+If $f8_m11
+  # _puts(L(": "))
+  $f8_v12 = Call 3(167503724546)  # _puts
+  # _putsp(detail)
+  $f8_v13 = Call 5(%detail)  # _putsp
+End
+# _putc(10)
+$f8_v14 = Call 2(10)  # _putc
+# sys_write_out(2, 0, g(G_OUT))
+$f8_a16 = Add 2 0
+$f8_a17 = Add 0 0
+$f8_t18 = RegionLoad i64x1 2 3
+$f8_s15 = SysWrite i64x1 a=$f8_a16 b=1 c=$f8_a17 d=$f8_t18
+# sys_exit(1)
+$f8_a20 = Add 1 0
+_ = SysExit $f8_a20
+# return 0
+Return 0
+End 0
+
+# func 9: eqlit(sp, lit)
+Func 9
+local %sp = 0
+local %lit = 1
+local %n = 2
+local %off = 3
+local %lo = 4
+local %i = 5
+
+# n = sp & 4294967295
+%n = BitAnd %sp 4294967295
+# if n != (lit & 4294967295):
+$f9_t1 = BitAnd %lit 4294967295
+$f9_m2 = CmpEq %n $f9_t1
+$f9_m3 = MaskNot $f9_m2
+If $f9_m3
+  # return 0
+  Return 0
+End
+# off = sp >> 32
+%off = ShrU %sp 32
+# lo = lit >> 32
+%lo = ShrU %lit 32
+# for i in range(n):
+%i = 0
+Block
+  Loop
+    $f9_m4 = CmpLt %i %n
+    $f9_m5 = MaskNot $f9_m4
+    BrIf $f9_m5 1
+    # if byte(off + i) != cbyte(lo + i):
+    $f9_t7 = Add %off %i
+    $f9_u8 = RegionLoad u8x1 0 $f9_t7
+    $f9_t6 = Cast $f9_u8
+    $f9_t10 = Add %lo %i
+    $f9_u11 = ConstDataLoad u8x1 0 $f9_t10
+    $f9_t9 = Cast $f9_u11
+    $f9_m12 = CmpEq $f9_t6 $f9_t9
+    $f9_m13 = MaskNot $f9_m12
+    If $f9_m13
+      # return 0
+      Return 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 1
+Return 1
+End 0
+
+# func 10: eqsp(a, b)
+Func 10
+local %a = 0
+local %b = 1
+local %n = 2
+local %x = 3
+local %y = 4
+local %i = 5
+
+# n = a & 4294967295
+%n = BitAnd %a 4294967295
+# if n != (b & 4294967295):
+$f10_t1 = BitAnd %b 4294967295
+$f10_m2 = CmpEq %n $f10_t1
+$f10_m3 = MaskNot $f10_m2
+If $f10_m3
+  # return 0
+  Return 0
+End
+# x = a >> 32
+%x = ShrU %a 32
+# y = b >> 32
+%y = ShrU %b 32
+# for i in range(n):
+%i = 0
+Block
+  Loop
+    $f10_m4 = CmpLt %i %n
+    $f10_m5 = MaskNot $f10_m4
+    BrIf $f10_m5 1
+    # if byte(x + i) != byte(y + i):
+    $f10_t7 = Add %x %i
+    $f10_u8 = RegionLoad u8x1 0 $f10_t7
+    $f10_t6 = Cast $f10_u8
+    $f10_t10 = Add %y %i
+    $f10_u11 = RegionLoad u8x1 0 $f10_t10
+    $f10_t9 = Cast $f10_u11
+    $f10_m12 = CmpEq $f10_t6 $f10_t9
+    $f10_m13 = MaskNot $f10_m12
+    If $f10_m13
+      # return 0
+      Return 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 1
+Return 1
+End 0
+
+# func 11: strip_dotslash(sp)
+Func 11
+local %sp = 0
+local %off = 1
+local %n = 2
+local %sc0 = 3
+
+# off = sp >> 32
+%off = ShrU %sp 32
+# n = sp & 4294967295
+%n = BitAnd %sp 4294967295
+# while n > 2 and byte(off) == 46 and byte(off + 1) == 47:
+Block
+  Loop
+    %sc0 = 0
+    $f11_m2 = CmpGt %n 2
+    If $f11_m2
+      $f11_u4 = RegionLoad u8x1 0 %off
+      $f11_t3 = Cast $f11_u4
+      $f11_m5 = CmpEq $f11_t3 46
+      If $f11_m5
+        $f11_t7 = Add %off 1
+        $f11_u8 = RegionLoad u8x1 0 $f11_t7
+        $f11_t6 = Cast $f11_u8
+        $f11_m9 = CmpEq $f11_t6 47
+        If $f11_m9
+          %sc0 = 1
+        End
+      End
+    End
+    $f11_m10 = CmpEq %sc0 1
+    $f11_m11 = MaskNot $f11_m10
+    BrIf $f11_m11 1
+    # off += 2
+    %off = Add %off 2
+    # n -= 2
+    %n = Sub %n 2
+    Br 0
+  End
+End
+# return (off << 32) | n
+$f11_t13 = Shl %off 32
+$f11_t12 = BitOr $f11_t13 %n
+Return $f11_t12
+End 0
+
+# func 12: is_json_rgn(sp)
+Func 12
+local %sp = 0
+
+# if _eqlit(sp, L("json.src")) == 1:
+$f12_t1 = Call 9(%sp, 176093659144)  # _eqlit
+$f12_m2 = CmpEq $f12_t1 1
+If $f12_m2
+  # return 1
+  Return 1
+End
+# if _eqlit(sp, L("json.tape")) == 1:
+$f12_t3 = Call 9(%sp, 210453397513)  # _eqlit
+$f12_m4 = CmpEq $f12_t3 1
+If $f12_m4
+  # return 1
+  Return 1
+End
+# if _eqlit(sp, L("json.stack")) == 1:
+$f12_t5 = Call 9(%sp, 249108103178)  # _eqlit
+$f12_m6 = CmpEq $f12_t5 1
+If $f12_m6
+  # return 1
+  Return 1
+End
+# if _eqlit(sp, L("json.out")) == 1:
+$f12_t7 = Call 9(%sp, 292057776136)  # _eqlit
+$f12_m8 = CmpEq $f12_t7 1
+If $f12_m8
+  # return 1
+  Return 1
+End
+# return 0
+Return 0
+End 0
+
+# func 13: dep_set(m, dep)
+Func 13
+local %m = 0
+local %dep = 1
+
+# if dep == m:
+$f13_m1 = CmpEq %dep %m
+If $f13_m1
+  # return 0
+  Return 0
+End
+# if dep < 32:
+$f13_m2 = CmpLt %dep 32
+If $f13_m2
+  # tb(MOD_DEPS + m * 2, g(MOD_DEPS + m * 2) | (1 << dep))
+  $f13_t4 = Mul %m 2
+  $f13_t3 = Add 61000 $f13_t4
+  $f13_t8 = Mul %m 2
+  $f13_t7 = Add 61000 $f13_t8
+  $f13_t6 = RegionLoad i64x1 2 $f13_t7
+  $f13_t9 = Shl 1 %dep
+  $f13_t5 = BitOr $f13_t6 $f13_t9
+  RegionStore i64x1 2 $f13_t3 $f13_t5
+Else
+  # tb(MOD_DEPS + m * 2 + 1, g(MOD_DEPS + m * 2 + 1) | (1 << (dep - 32)))
+  $f13_t12 = Mul %m 2
+  $f13_t11 = Add 61000 $f13_t12
+  $f13_t10 = Add $f13_t11 1
+  $f13_t17 = Mul %m 2
+  $f13_t16 = Add 61000 $f13_t17
+  $f13_t15 = Add $f13_t16 1
+  $f13_t14 = RegionLoad i64x1 2 $f13_t15
+  $f13_t19 = Sub %dep 32
+  $f13_t18 = Shl 1 $f13_t19
+  $f13_t13 = BitOr $f13_t14 $f13_t18
+  RegionStore i64x1 2 $f13_t10 $f13_t13
+End
+# return 0
+Return 0
+End 0
+
+# func 14: dep_has(m, dep)
+Func 14
+local %m = 0
+local %dep = 1
+
+# if dep < 32:
+$f14_m1 = CmpLt %dep 32
+If $f14_m1
+  # if (g(MOD_DEPS + m * 2) & (1 << dep)) != 0:
+  $f14_t5 = Mul %m 2
+  $f14_t4 = Add 61000 $f14_t5
+  $f14_t3 = RegionLoad i64x1 2 $f14_t4
+  $f14_t6 = Shl 1 %dep
+  $f14_t2 = BitAnd $f14_t3 $f14_t6
+  $f14_m7 = CmpEq $f14_t2 0
+  $f14_m8 = MaskNot $f14_m7
+  If $f14_m8
+    # return 1
+    Return 1
+  End
+  # return 0
+  Return 0
+End
+# if (g(MOD_DEPS + m * 2 + 1) & (1 << (dep - 32))) != 0:
+$f14_t13 = Mul %m 2
+$f14_t12 = Add 61000 $f14_t13
+$f14_t11 = Add $f14_t12 1
+$f14_t10 = RegionLoad i64x1 2 $f14_t11
+$f14_t15 = Sub %dep 32
+$f14_t14 = Shl 1 $f14_t15
+$f14_t9 = BitAnd $f14_t10 $f14_t14
+$f14_m16 = CmpEq $f14_t9 0
+$f14_m17 = MaskNot $f14_m16
+If $f14_m17
+  # return 1
+  Return 1
+End
+# return 0
+Return 0
+End 0
+
+# func 15: check_paths()
+Func 15
+local %nm = 0
+local %i = 1
+local %pi = 2
+local %off = 3
+local %n = 4
+local %k = 5
+local %c = 6
+local %sc0 = 7
+local %si = 8
+local %j = 9
+local %sj = 10
+
+# nm = g(G_NMOD)
+%nm = RegionLoad i64x1 2 4
+# for i in range(nm):
+%i = 0
+Block
+  Loop
+    $f15_m1 = CmpLt %i %nm
+    $f15_m2 = MaskNot $f15_m1
+    BrIf $f15_m2 1
+    # pi = g(MOD + i * 4)
+    $f15_t4 = Mul %i 4
+    $f15_t3 = Add 100 $f15_t4
+    %pi = RegionLoad i64x1 2 $f15_t3
+    # off = pi >> 32
+    %off = ShrU %pi 32
+    # n = pi & 4294967295
+    %n = BitAnd %pi 4294967295
+    # for k in range(n):
+    %k = 0
+    Block
+      Loop
+        $f15_m5 = CmpLt %k %n
+        $f15_m6 = MaskNot $f15_m5
+        BrIf $f15_m6 1
+        # c = byte(off + k)
+        $f15_t7 = Add %off %k
+        $f15_u8 = RegionLoad u8x1 0 $f15_t7
+        %c = Cast $f15_u8
+        # if c == 10 or c == 13 or c == 0:
+        %sc0 = 1
+        $f15_m10 = CmpEq %c 10
+        $f15_m11 = MaskNot $f15_m10
+        If $f15_m11
+          $f15_m12 = CmpEq %c 13
+          $f15_m13 = MaskNot $f15_m12
+          If $f15_m13
+            $f15_m14 = CmpEq %c 0
+            $f15_m15 = MaskNot $f15_m14
+            If $f15_m15
+              %sc0 = 0
+            End
+          End
+        End
+        $f15_m16 = CmpEq %sc0 1
+        If $f15_m16
+          # _fail_mod(i, 0, L("path contains line break or NUL"), 0)
+          $f15_v17 = Call 8(%i, 0, 326417514527, 0)  # _fail_mod
+        End
+        %k = Add %k 1
+        Br 0
+      End
+    End
+    # si = _strip_dotslash(pi)
+    %si = Call 11(%pi)  # _strip_dotslash
+    # for j in range(i + 1, nm):
+    %j = Add %i 1
+    Block
+      Loop
+        $f15_m18 = CmpLt %j %nm
+        $f15_m19 = MaskNot $f15_m18
+        BrIf $f15_m19 1
+        # sj = _strip_dotslash(g(MOD + j * 4))
+        $f15_t22 = Mul %j 4
+        $f15_t21 = Add 100 $f15_t22
+        $f15_t20 = RegionLoad i64x1 2 $f15_t21
+        %sj = Call 11($f15_t20)  # _strip_dotslash
+        # if _eqsp(si, sj) == 1:
+        $f15_t23 = Call 10(%si, %sj)  # _eqsp
+        $f15_m24 = CmpEq $f15_t23 1
+        If $f15_m24
+          # _fail_mod(j, 0, L("duplicate input file"), 0)
+          $f15_v25 = Call 8(%j, 0, 459561500692, 0)  # _fail_mod
+        End
+        %j = Add %j 1
+        Br 0
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 16: check_build_regions()
+Func 16
+local %nr = 0
+local %r = 1
+local %name = 2
+local %ecnt = 3
+local %emod = 4
+local %eline = 5
+local %sc0 = 6
+local %nri = 7
+local %i = 8
+local %m = 9
+local %line = 10
+local %sc1 = 11
+local %sc2 = 12
+
+# nr = g(G_NRGN)
+%nr = RegionLoad i64x1 2 8
+# for r in range(nr):
+%r = 0
+Block
+  Loop
+    $f16_m1 = CmpLt %r %nr
+    $f16_m2 = MaskNot $f16_m1
+    BrIf $f16_m2 1
+    # name = g(RGN + r * 8)
+    $f16_t4 = Mul %r 8
+    $f16_t3 = Add 3000 $f16_t4
+    %name = RegionLoad i64x1 2 $f16_t3
+    # ecnt = g(RGN + r * 8 + 6)
+    $f16_t7 = Mul %r 8
+    $f16_t6 = Add 3000 $f16_t7
+    $f16_t5 = Add $f16_t6 6
+    %ecnt = RegionLoad i64x1 2 $f16_t5
+    # emod = g(RGN + r * 8 + 5)
+    $f16_t10 = Mul %r 8
+    $f16_t9 = Add 3000 $f16_t10
+    $f16_t8 = Add $f16_t9 5
+    %emod = RegionLoad i64x1 2 $f16_t8
+    # eline = g(RGN + r * 8 + 7)
+    $f16_t13 = Mul %r 8
+    $f16_t12 = Add 3000 $f16_t13
+    $f16_t11 = Add $f16_t12 7
+    %eline = RegionLoad i64x1 2 $f16_t11
+    # if r < 5 or _is_json_rgn(name) == 1:
+    %sc0 = 1
+    $f16_m15 = CmpLt %r 5
+    $f16_m16 = MaskNot $f16_m15
+    If $f16_m16
+      $f16_t17 = Call 12(%name)  # _is_json_rgn
+      $f16_m18 = CmpEq $f16_t17 1
+      $f16_m19 = MaskNot $f16_m18
+      If $f16_m19
+        %sc0 = 0
+      End
+    End
+    $f16_m20 = CmpEq %sc0 1
+    If $f16_m20
+      # if ecnt > 0:
+      $f16_m21 = CmpGt %ecnt 0
+      If $f16_m21
+        # _fail_mod(emod, eline, L("runtime region cannot be exported by an application module"), name)
+        $f16_v22 = Call 8(%emod, %eline, 545460846650, %name)  # _fail_mod
+      End
+    Else
+      # elif ecnt > 1:
+      $f16_m23 = CmpGt %ecnt 1
+      If $f16_m23
+        # _fail_mod(emod, eline, L("region exported by more than one module"), name)
+        $f16_v24 = Call 8(%emod, %eline, 794568949799, %name)  # _fail_mod
+      End
+    End
+    %r = Add %r 1
+    Br 0
+  End
+End
+# nri = g(G_NMODRIMP)
+%nri = RegionLoad i64x1 2 70
+# for i in range(nri):
+%i = 0
+Block
+  Loop
+    $f16_m25 = CmpLt %i %nri
+    $f16_m26 = MaskNot $f16_m25
+    BrIf $f16_m26 1
+    # r = g(MODRIMP + i * 3)
+    $f16_t28 = Mul %i 3
+    $f16_t27 = Add 54000 $f16_t28
+    %r = RegionLoad i64x1 2 $f16_t27
+    # m = g(MODRIMP + i * 3 + 1)
+    $f16_t31 = Mul %i 3
+    $f16_t30 = Add 54000 $f16_t31
+    $f16_t29 = Add $f16_t30 1
+    %m = RegionLoad i64x1 2 $f16_t29
+    # line = g(MODRIMP + i * 3 + 2)
+    $f16_t34 = Mul %i 3
+    $f16_t33 = Add 54000 $f16_t34
+    $f16_t32 = Add $f16_t33 2
+    %line = RegionLoad i64x1 2 $f16_t32
+    # name = g(RGN + r * 8)
+    $f16_t36 = Mul %r 8
+    $f16_t35 = Add 3000 $f16_t36
+    %name = RegionLoad i64x1 2 $f16_t35
+    # if r >= 5 and _is_json_rgn(name) == 0:
+    %sc1 = 0
+    $f16_m38 = CmpLt %r 5
+    $f16_m39 = MaskNot $f16_m38
+    If $f16_m39
+      $f16_t40 = Call 12(%name)  # _is_json_rgn
+      $f16_m41 = CmpEq $f16_t40 0
+      If $f16_m41
+        %sc1 = 1
+      End
+    End
+    $f16_m42 = CmpEq %sc1 1
+    If $f16_m42
+      # if g(RGN + r * 8 + 6) == 0:
+      $f16_t46 = Mul %r 8
+      $f16_t45 = Add 3000 $f16_t46
+      $f16_t44 = Add $f16_t45 6
+      $f16_t43 = RegionLoad i64x1 2 $f16_t44
+      $f16_m47 = CmpEq $f16_t43 0
+      If $f16_m47
+        # _fail_mod(m, line, L("imported region is not exported by any input module"), name)
+        $f16_v48 = Call 8(%m, %line, 962072674355, %name)  # _fail_mod
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# if g(G_USES_SCH) == 1 and g(G_NSCHEMA) == 0:
+%sc2 = 0
+$f16_t50 = RegionLoad i64x1 2 72
+$f16_m51 = CmpEq $f16_t50 1
+If $f16_m51
+  $f16_t52 = RegionLoad i64x1 2 37
+  $f16_m53 = CmpEq $f16_t52 0
+  If $f16_m53
+    %sc2 = 1
+  End
+End
+$f16_m54 = CmpEq %sc2 1
+If $f16_m54
+  # _fail_mod(g(G_USES_SCH_MOD), g(G_USES_SCH_LINE), L("module imports enzy_schema::* but no '# @schema' was declared"), 0)
+  $f16_t56 = RegionLoad i64x1 2 73
+  $f16_t57 = RegionLoad i64x1 2 74
+  $f16_v55 = Call 8($f16_t56, $f16_t57, 1181116006461, 0)  # _fail_mod
+End
+# return 0
+Return 0
+End 0
+
+# func 17: check_dup_exports()
+Func 17
+local %ne = 0
+local %i = 1
+local %ni = 2
+local %j = 3
+local %nj = 4
+
+# ne = g(G_NMODEXP)
+%ne = RegionLoad i64x1 2 68
+# for i in range(ne):
+%i = 0
+Block
+  Loop
+    $f17_m1 = CmpLt %i %ne
+    $f17_m2 = MaskNot $f17_m1
+    BrIf $f17_m2 1
+    # ni = g(MODEXP + i * 3)
+    $f17_t4 = Mul %i 3
+    $f17_t3 = Add 40000 $f17_t4
+    %ni = RegionLoad i64x1 2 $f17_t3
+    # for j in range(i + 1, ne):
+    %j = Add %i 1
+    Block
+      Loop
+        $f17_m5 = CmpLt %j %ne
+        $f17_m6 = MaskNot $f17_m5
+        BrIf $f17_m6 1
+        # nj = g(MODEXP + j * 3)
+        $f17_t8 = Mul %j 3
+        $f17_t7 = Add 40000 $f17_t8
+        %nj = RegionLoad i64x1 2 $f17_t7
+        # if _eqsp(ni, nj) == 1:
+        $f17_t9 = Call 10(%ni, %nj)  # _eqsp
+        $f17_m10 = CmpEq $f17_t9 1
+        If $f17_m10
+          # _fail_mod(g(MODEXP + j * 3 + 1), g(MODEXP + j * 3 + 2), L("duplicate exported function across modules"), nj)
+          $f17_t15 = Mul %j 3
+          $f17_t14 = Add 40000 $f17_t15
+          $f17_t13 = Add $f17_t14 1
+          $f17_t12 = RegionLoad i64x1 2 $f17_t13
+          $f17_t19 = Mul %j 3
+          $f17_t18 = Add 40000 $f17_t19
+          $f17_t17 = Add $f17_t18 2
+          $f17_t16 = RegionLoad i64x1 2 $f17_t17
+          $f17_v11 = Call 8($f17_t12, $f17_t16, 1443109011498, %nj)  # _fail_mod
+        End
+        %j = Add %j 1
+        Br 0
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 18: order_modules()
+Func 18
+local %nm = 0
+local %m = 1
+local %nri = 2
+local %i = 3
+local %r = 4
+local %owner = 5
+local %sc0 = 6
+local %nmi = 7
+local %ne = 8
+local %fname = 9
+local %j = 10
+local %done = 11
+local %picked = 12
+local %ready = 13
+local %d = 14
+local %sc1 = 15
+
+# nm = g(G_NMOD)
+%nm = RegionLoad i64x1 2 4
+# for m in range(nm):
+%m = 0
+Block
+  Loop
+    $f18_m1 = CmpLt %m %nm
+    $f18_m2 = MaskNot $f18_m1
+    BrIf $f18_m2 1
+    # tb(MOD_DEPS + m * 2, 0)
+    $f18_t4 = Mul %m 2
+    $f18_t3 = Add 61000 $f18_t4
+    RegionStore i64x1 2 $f18_t3 0
+    # tb(MOD_DEPS + m * 2 + 1, 0)
+    $f18_t7 = Mul %m 2
+    $f18_t6 = Add 61000 $f18_t7
+    $f18_t5 = Add $f18_t6 1
+    RegionStore i64x1 2 $f18_t5 0
+    # tb(MOD_DONE + m, 0)
+    $f18_t8 = Add 61300 %m
+    RegionStore i64x1 2 $f18_t8 0
+    %m = Add %m 1
+    Br 0
+  End
+End
+# nri = g(G_NMODRIMP)
+%nri = RegionLoad i64x1 2 70
+# for i in range(nri):
+%i = 0
+Block
+  Loop
+    $f18_m9 = CmpLt %i %nri
+    $f18_m10 = MaskNot $f18_m9
+    BrIf $f18_m10 1
+    # r = g(MODRIMP + i * 3)
+    $f18_t12 = Mul %i 3
+    $f18_t11 = Add 54000 $f18_t12
+    %r = RegionLoad i64x1 2 $f18_t11
+    # m = g(MODRIMP + i * 3 + 1)
+    $f18_t15 = Mul %i 3
+    $f18_t14 = Add 54000 $f18_t15
+    $f18_t13 = Add $f18_t14 1
+    %m = RegionLoad i64x1 2 $f18_t13
+    # if g(RGN + r * 8 + 6) == 1:
+    $f18_t19 = Mul %r 8
+    $f18_t18 = Add 3000 $f18_t19
+    $f18_t17 = Add $f18_t18 6
+    $f18_t16 = RegionLoad i64x1 2 $f18_t17
+    $f18_m20 = CmpEq $f18_t16 1
+    If $f18_m20
+      # owner = g(RGN + r * 8 + 5)
+      $f18_t23 = Mul %r 8
+      $f18_t22 = Add 3000 $f18_t23
+      $f18_t21 = Add $f18_t22 5
+      %owner = RegionLoad i64x1 2 $f18_t21
+      # if owner >= 0 and owner != m:
+      %sc0 = 0
+      $f18_m25 = CmpLt %owner 0
+      $f18_m26 = MaskNot $f18_m25
+      If $f18_m26
+        $f18_m27 = CmpEq %owner %m
+        $f18_m28 = MaskNot $f18_m27
+        If $f18_m28
+          %sc0 = 1
+        End
+      End
+      $f18_m29 = CmpEq %sc0 1
+      If $f18_m29
+        # _dep_set(m, owner)
+        $f18_v30 = Call 13(%m, %owner)  # _dep_set
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# nmi = g(G_NMODIMP)
+%nmi = RegionLoad i64x1 2 69
+# ne = g(G_NMODEXP)
+%ne = RegionLoad i64x1 2 68
+# for i in range(nmi):
+%i = 0
+Block
+  Loop
+    $f18_m31 = CmpLt %i %nmi
+    $f18_m32 = MaskNot $f18_m31
+    BrIf $f18_m32 1
+    # fname = g(MODIMP + i * 3)
+    $f18_t34 = Mul %i 3
+    $f18_t33 = Add 47000 $f18_t34
+    %fname = RegionLoad i64x1 2 $f18_t33
+    # m = g(MODIMP + i * 3 + 1)
+    $f18_t37 = Mul %i 3
+    $f18_t36 = Add 47000 $f18_t37
+    $f18_t35 = Add $f18_t36 1
+    %m = RegionLoad i64x1 2 $f18_t35
+    # for j in range(ne):
+    %j = 0
+    Block
+      Loop
+        $f18_m38 = CmpLt %j %ne
+        $f18_m39 = MaskNot $f18_m38
+        BrIf $f18_m39 1
+        # if _eqsp(g(MODEXP + j * 3), fname) == 1:
+        $f18_t43 = Mul %j 3
+        $f18_t42 = Add 40000 $f18_t43
+        $f18_t41 = RegionLoad i64x1 2 $f18_t42
+        $f18_t40 = Call 10($f18_t41, %fname)  # _eqsp
+        $f18_m44 = CmpEq $f18_t40 1
+        If $f18_m44
+          # owner = g(MODEXP + j * 3 + 1)
+          $f18_t47 = Mul %j 3
+          $f18_t46 = Add 40000 $f18_t47
+          $f18_t45 = Add $f18_t46 1
+          %owner = RegionLoad i64x1 2 $f18_t45
+          # if owner != m:
+          $f18_m48 = CmpEq %owner %m
+          $f18_m49 = MaskNot $f18_m48
+          If $f18_m49
+            # _dep_set(m, owner)
+            $f18_v50 = Call 13(%m, %owner)  # _dep_set
+          End
+          # break
+          Br 2
+        End
+        %j = Add %j 1
+        Br 0
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# done = 0
+%done = 0
+# while done < nm:
+Block
+  Loop
+    $f18_m51 = CmpLt %done %nm
+    $f18_m52 = MaskNot $f18_m51
+    BrIf $f18_m52 1
+    # picked = 0 - 1
+    %picked = -1
+    # for m in range(nm):
+    %m = 0
+    Block
+      Loop
+        $f18_m53 = CmpLt %m %nm
+        $f18_m54 = MaskNot $f18_m53
+        BrIf $f18_m54 1
+        # if g(MOD_DONE + m) != 0:
+        $f18_t56 = Add 61300 %m
+        $f18_t55 = RegionLoad i64x1 2 $f18_t56
+        $f18_m57 = CmpEq $f18_t55 0
+        $f18_m58 = MaskNot $f18_m57
+        If $f18_m58
+          # continue
+          %m = Add %m 1
+          Br 1
+        End
+        # ready = 1
+        %ready = 1
+        # for d in range(nm):
+        %d = 0
+        Block
+          Loop
+            $f18_m59 = CmpLt %d %nm
+            $f18_m60 = MaskNot $f18_m59
+            BrIf $f18_m60 1
+            # if _dep_has(m, d) == 1 and g(MOD_DONE + d) == 0:
+            %sc1 = 0
+            $f18_t62 = Call 14(%m, %d)  # _dep_has
+            $f18_m63 = CmpEq $f18_t62 1
+            If $f18_m63
+              $f18_t65 = Add 61300 %d
+              $f18_t64 = RegionLoad i64x1 2 $f18_t65
+              $f18_m66 = CmpEq $f18_t64 0
+              If $f18_m66
+                %sc1 = 1
+              End
+            End
+            $f18_m67 = CmpEq %sc1 1
+            If $f18_m67
+              # ready = 0
+              %ready = 0
+              # break
+              Br 2
+            End
+            %d = Add %d 1
+            Br 0
+          End
+        End
+        # if ready == 1:
+        $f18_m68 = CmpEq %ready 1
+        If $f18_m68
+          # picked = m
+          %picked = %m
+          # break
+          Br 2
+        End
+        %m = Add %m 1
+        Br 0
+      End
+    End
+    # if picked < 0:
+    $f18_m69 = CmpLt %picked 0
+    If $f18_m69
+      # for m in range(nm):
+      %m = 0
+      Block
+        Loop
+          $f18_m70 = CmpLt %m %nm
+          $f18_m71 = MaskNot $f18_m70
+          BrIf $f18_m71 1
+          # if g(MOD_DONE + m) == 0:
+          $f18_t73 = Add 61300 %m
+          $f18_t72 = RegionLoad i64x1 2 $f18_t73
+          $f18_m74 = CmpEq $f18_t72 0
+          If $f18_m74
+            # _fail_mod(m, 0, L("cyclic module dependency"), 0)
+            $f18_v75 = Call 8(%m, 0, 1623497637912, 0)  # _fail_mod
+          End
+          %m = Add %m 1
+          Br 0
+        End
+      End
+    End
+    # tb(MOD_DONE + picked, 1)
+    $f18_t76 = Add 61300 %picked
+    RegionStore i64x1 2 $f18_t76 1
+    # tb(MOD_ORDER + done, picked)
+    $f18_t77 = Add 61200 %done
+    RegionStore i64x1 2 $f18_t77 %picked
+    # done += 1
+    %done = Add %done 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# func 19: need_schema()
+Func 19
+local %sc0 = 0
+
+# if g(G_NSCHEMA) == 0:
+$f19_t1 = RegionLoad i64x1 2 37
+$f19_m2 = CmpEq $f19_t1 0
+If $f19_m2
+  # return 0
+  Return 0
+End
+# if g(G_HAS_BODY) == 1 or g(G_USES_SCH) == 1:
+%sc0 = 1
+$f19_t4 = RegionLoad i64x1 2 42
+$f19_m5 = CmpEq $f19_t4 1
+$f19_m6 = MaskNot $f19_m5
+If $f19_m6
+  $f19_t7 = RegionLoad i64x1 2 72
+  $f19_m8 = CmpEq $f19_t7 1
+  $f19_m9 = MaskNot $f19_m8
+  If $f19_m9
+    %sc0 = 0
+  End
+End
+$f19_m10 = CmpEq %sc0 1
+If $f19_m10
+  # return 1
+  Return 1
+End
+# return 0
+Return 0
+End 0
+
+# func 20: need_json()
+Func 20
+local %sc0 = 0
+
+# if _need_schema() == 1 or g(G_USES_JSON) == 1:
+%sc0 = 1
+$f20_t2 = Call 19()  # _need_schema
+$f20_m3 = CmpEq $f20_t2 1
+$f20_m4 = MaskNot $f20_m3
+If $f20_m4
+  $f20_t5 = RegionLoad i64x1 2 71
+  $f20_m6 = CmpEq $f20_t5 1
+  $f20_m7 = MaskNot $f20_m6
+  If $f20_m7
+    %sc0 = 0
+  End
+End
+$f20_m8 = CmpEq %sc0 1
+If $f20_m8
+  # return 1
+  Return 1
+End
+# return 0
+Return 0
+End 0
+
+# func 21: check_region_budget()
+Func 21
+local %tot = 0
+local %has_s = 1
+local %has_t = 2
+local %has_k = 3
+local %has_o = 4
+local %r = 5
+local %nm = 6
+
+# tot = g(G_NRGN)
+%tot = RegionLoad i64x1 2 8
+# if _need_json() == 1:
+$f21_t1 = Call 20()  # _need_json
+$f21_m2 = CmpEq $f21_t1 1
+If $f21_m2
+  # has_s = 0
+  %has_s = 0
+  # has_t = 0
+  %has_t = 0
+  # has_k = 0
+  %has_k = 0
+  # has_o = 0
+  %has_o = 0
+  # for r in range(g(G_NRGN)):
+  %r = 0
+  Block
+    Loop
+      $f21_t3 = RegionLoad i64x1 2 8
+      $f21_m4 = CmpLt %r $f21_t3
+      $f21_m5 = MaskNot $f21_m4
+      BrIf $f21_m5 1
+      # nm = g(RGN + r * 8)
+      $f21_t7 = Mul %r 8
+      $f21_t6 = Add 3000 $f21_t7
+      %nm = RegionLoad i64x1 2 $f21_t6
+      # if _eqlit(nm, L("json.src")) == 1:
+      $f21_t8 = Call 9(%nm, 176093659144)  # _eqlit
+      $f21_m9 = CmpEq $f21_t8 1
+      If $f21_m9
+        # has_s = 1
+        %has_s = 1
+      Else
+        # elif _eqlit(nm, L("json.tape")) == 1:
+        $f21_t10 = Call 9(%nm, 210453397513)  # _eqlit
+        $f21_m11 = CmpEq $f21_t10 1
+        If $f21_m11
+          # has_t = 1
+          %has_t = 1
+        Else
+          # elif _eqlit(nm, L("json.stack")) == 1:
+          $f21_t12 = Call 9(%nm, 249108103178)  # _eqlit
+          $f21_m13 = CmpEq $f21_t12 1
+          If $f21_m13
+            # has_k = 1
+            %has_k = 1
+          Else
+            # elif _eqlit(nm, L("json.out")) == 1:
+            $f21_t14 = Call 9(%nm, 292057776136)  # _eqlit
+            $f21_m15 = CmpEq $f21_t14 1
+            If $f21_m15
+              # has_o = 1
+              %has_o = 1
+            End
+          End
+        End
+      End
+      %r = Add %r 1
+      Br 0
+    End
+  End
+  # tot = tot + (4 - has_s - has_t - has_k - has_o)
+  $f21_t19 = Sub 4 %has_s
+  $f21_t18 = Sub $f21_t19 %has_t
+  $f21_t17 = Sub $f21_t18 %has_k
+  $f21_t16 = Sub $f21_t17 %has_o
+  %tot = Add %tot $f21_t16
+End
+# if tot > 64:
+$f21_m20 = CmpGt %tot 64
+If $f21_m20
+  # _msg(L("too many regions for a Rul binary (max 64)\n"))
+  $f21_v21 = Call 7(1726576853035)  # _msg
+  # sys_exit(1)
+  $f21_a23 = Add 1 0
+  _ = SysExit $f21_a23
+End
+# return 0
+Return 0
+End 0
+
+# func 22: put_sh_quote(sp)
+Func 22
+local %sp = 0
+local %off = 1
+local %n = 2
+local %i = 3
+local %c = 4
+
+# _putc(39)
+$f22_v1 = Call 2(39)  # _putc
+# off = sp >> 32
+%off = ShrU %sp 32
+# n = sp & 4294967295
+%n = BitAnd %sp 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop
+    $f22_m2 = CmpLt %i %n
+    $f22_m3 = MaskNot $f22_m2
+    BrIf $f22_m3 1
+    # c = byte(off + i)
+    $f22_t4 = Add %off %i
+    $f22_u5 = RegionLoad u8x1 0 $f22_t4
+    %c = Cast $f22_u5
+    # if c == 39:
+    $f22_m6 = CmpEq %c 39
+    If $f22_m6
+      # _puts(L("'\\''"))
+      $f22_v7 = Call 3(1911260446724)  # _puts
+    Else
+      # _putc(c)
+      $f22_v8 = Call 2(%c)  # _putc
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# _putc(39)
+$f22_v9 = Call 2(39)  # _putc
+# return 0
+Return 0
+End 0
+
+# func 23: emit_build_sh()
+Func 23
+local %nm = 0
+local %k = 1
+local %m = 2
+
+# tb(G_OUT, 0)
+RegionStore i64x1 2 3 0
+# _line(L("#!/usr/bin/env sh"))
+$f23_v1 = Call 4(1928440315921)  # _line
+# _line(L("# Generated by `enzy build`. Do not edit; run it again after changing the application."))
+$f23_v2 = Call 4(2001454760022)  # _line
+# _line(L("set -eu"))
+$f23_v3 = Call 4(2370821947399)  # _line
+# _putc(10)
+$f23_v4 = Call 2(10)  # _putc
+# if g(G_OPT) == 1:
+$f23_t5 = RegionLoad i64x1 2 63
+$f23_m6 = CmpEq $f23_t5 1
+If $f23_m6
+  # _line(L("OPT=\"--optimize\""))
+  $f23_v7 = Call 4(2400886718480)  # _line
+Else
+  # _line(L("OPT=\"\""))
+  $f23_v8 = Call 4(2469606195206)  # _line
+End
+# _puts(L("BIN_NAME=\""))
+$f23_v9 = Call 3(2495375998986)  # _puts
+# if g(G_BIN) != 0:
+$f23_t10 = RegionLoad i64x1 2 61
+$f23_m11 = CmpEq $f23_t10 0
+$f23_m12 = MaskNot $f23_m11
+If $f23_m12
+  # _putsp(g(G_BIN))
+  $f23_t14 = RegionLoad i64x1 2 61
+  $f23_v13 = Call 5($f23_t14)  # _putsp
+Else
+  # _puts(L("app"))
+  $f23_v15 = Call 3(2538325671939)  # _puts
+End
+# _line(L("\""))
+$f23_v16 = Call 4(2551210573825)  # _line
+# _line(L("while [ \"$#\" -gt 0 ]; do"))
+$f23_v17 = Call 4(2555505541144)  # _line
+# _line(L("  case \"$1\" in"))
+$f23_v18 = Call 4(2658584756238)  # _line
+# _line(L("    --optimize) OPT=\"--optimize\" ;;"))
+$f23_v19 = Call 4(2718714298403)  # _line
+# _line(L("    --plain) OPT=\"\" ;;"))
+$f23_v20 = Call 4(2869038153750)  # _line
+# _line(L("    -o|--out)"))
+$f23_v21 = Call 4(2963527434253)  # _line
+# _line(L("      shift"))
+$f23_v22 = Call 4(3019362009099)  # _line
+# _line(L("      [ \"$#\" -gt 0 ] || { echo \"usage: build.sh [--plain|--optimize] [-o BIN]\" >&2; exit 2; }"))
+$f23_v23 = Call 4(3066606649437)  # _line
+# _line(L("      BIN_NAME=\"$1\""))
+$f23_v24 = Call 4(3466038607891)  # _line
+# _line(L("      ;;"))
+$f23_v25 = Call 4(3547642986504)  # _line
+# _line(L("    -h|--help)"))
+$f23_v26 = Call 4(3582002724878)  # _line
+# _line(L("      echo \"usage: build.sh [--plain|--optimize] [-o BIN]\""))
+$f23_v27 = Call 4(3642132267066)  # _line
+# _line(L("      exit 0"))
+$f23_v28 = Call 4(3891240370188)  # _line
+# _line(L("      ;;"))
+$f23_v29 = Call 4(3547642986504)  # _line
+# _line(L("    *)"))
+$f23_v30 = Call 4(3942779977734)  # _line
+# _line(L("      echo \"unknown argument: $1\" >&2"))
+$f23_v31 = Call 4(3968549781541)  # _line
+# _line(L("      exit 2"))
+$f23_v32 = Call 4(4127463571468)  # _line
+# _line(L("      ;;"))
+$f23_v33 = Call 4(3547642986504)  # _line
+# _line(L("  esac"))
+$f23_v34 = Call 4(4179003179014)  # _line
+# _line(L("  shift"))
+$f23_v35 = Call 4(4204772982791)  # _line
+# _line(L("done"))
+$f23_v36 = Call 4(4234837753860)  # _line
+# _putc(10)
+$f23_v37 = Call 2(10)  # _putc
+# _line(L("SCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\""))
+$f23_v38 = Call 4(4252017623083)  # _line
+# _line(L("ENZY_ROOT=\"${ENZY_ROOT:-.}\""))
+$f23_v39 = Call 4(4436701216795)  # _line
+# _line(L("RUL_STDLIB=\"${RUL_STDLIB:-${ENZY_ROOT}/build/deps/rul/stdlib}\""))
+$f23_v40 = Call 4(4552665333822)  # _line
+# _line(L("RUL=\"${RUL:-rul}\""))
+$f23_v41 = Call 4(4818953306129)  # _line
+# _putc(10)
+$f23_v42 = Call 2(10)  # _putc
+# _line(L("case \"$BIN_NAME\" in"))
+$f23_v43 = Call 4(4891967750163)  # _line
+# _line(L("  */*) OUT_BIN=\"$BIN_NAME\" ;;"))
+$f23_v44 = Call 4(4973572128797)  # _line
+# _line(L("  *) OUT_BIN=\"${SCRIPT_DIR}/${BIN_NAME}\" ;;"))
+$f23_v45 = Call 4(5098126180395)  # _line
+# _line(L("esac"))
+$f23_v46 = Call 4(5282809774084)  # _line
+# _line(L("OUT_RL=\"${OUT_BIN}.rl\""))
+$f23_v47 = Call 4(5299989643286)  # _line
+# _putc(10)
+$f23_v48 = Call 2(10)  # _putc
+# _line(L("\"$RUL\" link $OPT \\"))
+$f23_v49 = Call 4(5394478923794)  # _line
+# _line(L("  \"${ENZY_ROOT}/src/wire/enzy_wire.rul\" \\"))
+$f23_v50 = Call 4(5471788335145)  # _line
+# _line(L("  \"${ENZY_ROOT}/src/auth/enzy_auth.rul\" \\"))
+$f23_v51 = Call 4(5647881994281)  # _line
+# _line(L("  \"${ENZY_ROOT}/src/reactor/enzy_reactor.rul\" \\"))
+$f23_v52 = Call 4(5823975653423)  # _line
+# if _need_json() == 1:
+$f23_t53 = Call 20()  # _need_json
+$f23_m54 = CmpEq $f23_t53 1
+If $f23_m54
+  # _line(L("  \"${RUL_STDLIB}/json_tape.rul\" \\"))
+  $f23_v55 = Call 4(6025839116321)  # _line
+End
+# if _need_schema() == 1:
+$f23_t56 = Call 19()  # _need_schema
+$f23_m57 = CmpEq $f23_t56 1
+If $f23_m57
+  # _line(L("  \"${SCRIPT_DIR}/enzy_schema.gen.rul\" \\"))
+  $f23_v58 = Call 4(6167573037095)  # _line
+End
+# nm = g(G_NMOD)
+%nm = RegionLoad i64x1 2 4
+# for k in range(nm):
+%k = 0
+Block
+  Loop
+    $f23_m59 = CmpLt %k %nm
+    $f23_m60 = MaskNot $f23_m59
+    BrIf $f23_m60 1
+    # m = g(MOD_ORDER + k)
+    $f23_t61 = Add 61200 %k
+    %m = RegionLoad i64x1 2 $f23_t61
+    # _puts(L("  "))
+    $f23_v62 = Call 3(6335076761602)  # _puts
+    # _put_sh_quote(g(MOD + m * 4))
+    $f23_t66 = Mul %m 4
+    $f23_t65 = Add 100 $f23_t66
+    $f23_t64 = RegionLoad i64x1 2 $f23_t65
+    $f23_v63 = Call 22($f23_t64)  # _put_sh_quote
+    # _line(L(" \\"))
+    $f23_v67 = Call 4(6343666696194)  # _line
+    %k = Add %k 1
+    Br 0
+  End
+End
+# _line(L("  \"${SCRIPT_DIR}/enzy_entry.gen.rul\" \\"))
+$f23_v68 = Call 4(6352256630822)  # _line
+# _line(L("  -o \"$OUT_RL\" \\"))
+$f23_v69 = Call 4(6515465388048)  # _line
+# _line(L("  --entry app::main"))
+$f23_v70 = Call 4(6584184864787)  # _line
+# _putc(10)
+$f23_v71 = Call 2(10)  # _putc
+# _line(L("\"$RUL\" build $OPT \"$OUT_RL\" -o \"$OUT_BIN\""))
+$f23_v72 = Call 4(6665789243433)  # _line
+# return 0
+Return 0
+End 0
+
+# func 24: outpath(name)
+Func 24
+local %name = 0
+local %dir = 1
+local %need = 2
+local %bump = 3
+local %n = 4
+local %off = 5
+local %k = 6
+local %i = 7
+
+# dir = g(G_OUTDIR)
+%dir = RegionLoad i64x1 2 18
+# need = (name & 4294967295) + 1
+$f24_t1 = BitAnd %name 4294967295
+%need = Add $f24_t1 1
+# if dir != 0:
+$f24_m2 = CmpEq %dir 0
+$f24_m3 = MaskNot $f24_m2
+If $f24_m3
+  # need += (dir & 4294967295) + 1
+  $f24_t5 = BitAnd %dir 4294967295
+  $f24_t4 = Add $f24_t5 1
+  %need = Add %need $f24_t4
+End
+# if g(G_BUMP) + need > LIMIT_TEXT:
+$f24_t7 = RegionLoad i64x1 2 0
+$f24_t6 = Add $f24_t7 %need
+$f24_m8 = CmpGt $f24_t6 16777216
+If $f24_m8
+  # _msg(L("total input too large\n"))
+  $f24_v9 = Call 7(6841882902550)  # _msg
+  # sys_exit(1)
+  $f24_a11 = Add 1 0
+  _ = SysExit $f24_a11
+End
+# bump = g(G_BUMP)
+%bump = RegionLoad i64x1 2 0
+# n = 0
+%n = 0
+# if dir != 0:
+$f24_m12 = CmpEq %dir 0
+$f24_m13 = MaskNot $f24_m12
+If $f24_m13
+  # off = dir >> 32
+  %off = ShrU %dir 32
+  # k = dir & 4294967295
+  %k = BitAnd %dir 4294967295
+  # for i in range(k):
+  %i = 0
+  Block
+    Loop
+      $f24_m14 = CmpLt %i %k
+      $f24_m15 = MaskNot $f24_m14
+      BrIf $f24_m15 1
+      # setbyte(bump + i, byte(off + i))
+      $f24_t16 = Add %bump %i
+      $f24_t18 = Add %off %i
+      $f24_u19 = RegionLoad u8x1 0 $f24_t18
+      $f24_t17 = Cast $f24_u19
+      $f24_b20 = Cast u8x1 $f24_t17
+      RegionStore u8x1 0 $f24_t16 $f24_b20
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  # n = k
+  %n = %k
+  # setbyte(bump + n, 47)
+  $f24_t21 = Add %bump %n
+  $f24_b22 = Cast u8x1 47
+  RegionStore u8x1 0 $f24_t21 $f24_b22
+  # n += 1
+  %n = Add %n 1
+End
+# off = name >> 32
+%off = ShrU %name 32
+# k = name & 4294967295
+%k = BitAnd %name 4294967295
+# for i in range(k):
+%i = 0
+Block
+  Loop
+    $f24_m23 = CmpLt %i %k
+    $f24_m24 = MaskNot $f24_m23
+    BrIf $f24_m24 1
+    # setbyte(bump + n + i, cbyte(off + i))
+    $f24_t26 = Add %bump %n
+    $f24_t25 = Add $f24_t26 %i
+    $f24_t28 = Add %off %i
+    $f24_u29 = ConstDataLoad u8x1 0 $f24_t28
+    $f24_t27 = Cast $f24_u29
+    $f24_b30 = Cast u8x1 $f24_t27
+    RegionStore u8x1 0 $f24_t25 $f24_b30
+    %i = Add %i 1
+    Br 0
+  End
+End
+# n += k
+%n = Add %n %k
+# tb(G_BUMP, bump + n + 1)
+$f24_t32 = Add %bump %n
+$f24_t31 = Add $f24_t32 1
+RegionStore i64x1 2 0 $f24_t31
+# return (bump << 32) | n
+$f24_t34 = Shl %bump 32
+$f24_t33 = BitOr $f24_t34 %n
+Return $f24_t33
+End 0
+
+# func 25: write_exec(name)
+Func 25
+local %name = 0
+local %n = 1
+local %path = 2
+local %off = 3
+local %len = 4
+local %fd = 5
+local %done = 6
+local %k = 7
+
+# n = g(G_OUT)
+%n = RegionLoad i64x1 2 3
+# path = _outpath(name)
+%path = Call 24(%name)  # _outpath
+# off = path >> 32
+%off = ShrU %path 32
+# len = path & 4294967295
+%len = BitAnd %path 4294967295
+# fd = sys_openat(off, len, 577, 493)
+$f25_a1 = Add %off 0
+$f25_a2 = Add %len 0
+$f25_a3 = Add 577 0
+$f25_a4 = Add 493 0
+$f25_at5 = ConstI64 i64x1 const_i64=-100
+CallArg $f25_a1 $f25_a2 $f25_a3 $f25_a4
+%fd = SysOpenAt $f25_at5 0
+# if fd < 0:
+$f25_m6 = CmpLt %fd 0
+If $f25_m6
+  # tb(G_DRYRUN, 0)
+  RegionStore i64x1 2 46 0
+  # tb(G_OUT, 0)
+  RegionStore i64x1 2 3 0
+  # _putsp(path)
+  $f25_v7 = Call 5(%path)  # _putsp
+  # _puts(L(": cannot create\n"))
+  $f25_v8 = Call 3(6936372183056)  # _puts
+  # sys_write_out(2, 0, g(G_OUT))
+  $f25_a10 = Add 2 0
+  $f25_a11 = Add 0 0
+  $f25_t12 = RegionLoad i64x1 2 3
+  $f25_s9 = SysWrite i64x1 a=$f25_a10 b=1 c=$f25_a11 d=$f25_t12
+  # sys_exit(1)
+  $f25_a14 = Add 1 0
+  _ = SysExit $f25_a14
+End
+# done = 0
+%done = 0
+# while done < n:
+Block
+  Loop
+    $f25_m15 = CmpLt %done %n
+    $f25_m16 = MaskNot $f25_m15
+    BrIf $f25_m16 1
+    # k = sys_write_out(fd, done, n - done)
+    $f25_a17 = Add %fd 0
+    $f25_a18 = Add %done 0
+    $f25_t19 = Sub %n %done
+    %k = SysWrite i64x1 a=$f25_a17 b=1 c=$f25_a18 d=$f25_t19
+    # if k <= 0:
+    $f25_m20 = CmpGt %k 0
+    $f25_m21 = MaskNot $f25_m20
+    If $f25_m21
+      # break
+      Br 2
+    End
+    # done += k
+    %done = Add %done %k
+    Br 0
+  End
+End
+# sys_close(fd)
+$f25_a23 = Add %fd 0
+$f25_s22 = SysClose i64x1 a=$f25_a23 b=0
+# if done != n:
+$f25_m24 = CmpEq %done %n
+$f25_m25 = MaskNot $f25_m24
+If $f25_m25
+  # fd = sys_openat(off, len, 577, 493)
+  $f25_a26 = Add %off 0
+  $f25_a27 = Add %len 0
+  $f25_a28 = Add 577 0
+  $f25_a29 = Add 493 0
+  $f25_at30 = ConstI64 i64x1 const_i64=-100
+  CallArg $f25_a26 $f25_a27 $f25_a28 $f25_a29
+  %fd = SysOpenAt $f25_at30 0
+  # sys_close(fd)
+  $f25_a32 = Add %fd 0
+  $f25_s31 = SysClose i64x1 a=$f25_a32 b=0
+  # tb(G_DRYRUN, 0)
+  RegionStore i64x1 2 46 0
+  # tb(G_OUT, 0)
+  RegionStore i64x1 2 3 0
+  # _putsp(path)
+  $f25_v33 = Call 5(%path)  # _putsp
+  # _puts(L(": write failed\n"))
+  $f25_v34 = Call 3(7005091659791)  # _puts
+  # sys_write_out(2, 0, g(G_OUT))
+  $f25_a36 = Add 2 0
+  $f25_a37 = Add 0 0
+  $f25_t38 = RegionLoad i64x1 2 3
+  $f25_s35 = SysWrite i64x1 a=$f25_a36 b=1 c=$f25_a37 d=$f25_t38
+  # sys_exit(1)
+  $f25_a40 = Add 1 0
+  _ = SysExit $f25_a40
+End
+# return 0
+Return 0
+End 0
+
+# run(first)
+Func enzy_build::run
+local %first = 0
+
+# gen_analyze(first)
+$f26_v1 = Call enzy_gen::analyze(%first)
+# _check_paths()
+$f26_v2 = Call 15()  # _check_paths
+# _check_build_regions()
+$f26_v3 = Call 16()  # _check_build_regions
+# _check_dup_exports()
+$f26_v4 = Call 17()  # _check_dup_exports
+# _order_modules()
+$f26_v5 = Call 18()  # _order_modules
+# _check_region_budget()
+$f26_v6 = Call 21()  # _check_region_budget
+# tb(G_DRYRUN, 1)
+RegionStore i64x1 2 46 1
+# _emit_build_sh()
+$f26_v7 = Call 23()  # _emit_build_sh
+# gen_write_all()
+$f26_v8 = Call enzy_gen::write_all()
+# tb(G_DRYRUN, 0)
+RegionStore i64x1 2 46 0
+# _emit_build_sh()
+$f26_v9 = Call 23()  # _emit_build_sh
+# _write_exec(L("build.sh"))
+$f26_v10 = Call 25(7069516169224)  # _write_exec
+# return 0
+Return 0
+End 0
