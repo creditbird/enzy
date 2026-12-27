@@ -228,7 +228,7 @@ run_budget() {
     n=0
     while IFS= read -r -d '' f; do
       rc=0
-      c="$(grep -c -E '^[[:space:]]*RegionNew([[:space:]]|$)' "$f")" || rc=$?
+      c="$(grep -c -E '^[[:space:]]*((node[[:space:]]+)?[A-Za-z0-9_$.%]+[[:space:]]*=[[:space:]]*)?RegionNew([[:space:]]|$)' "$f")" || rc=$?
       if ((rc > 1)); then
         return "$rc"
       fi
@@ -257,6 +257,158 @@ run_budget() {
   echo "[enzy] budget OK"
 }
 
+# ---- socket tests -------------------------------------------------------
+GATE_APP=tests/support/gate_app.rul
+REACTOR_RUN=tests/reactor/run.py
+GATES_RUN=tests/gates/run.py
+GATE_BUILD=build/gates
+
+# Prints the files to link for a source file, one per line, the file last.
+# The `# link:` header on its first line wins; without one, the three runtime
+# modules (sorted) come first.
+link_list() {
+  local file="$1" first f path
+  local -a listed=()
+  first="$(head -n 1 "$file" || true)"
+  first="${first%$'\r'}"
+  if [[ "$first" =~ ^#[[:space:]]*link:[[:space:]]*(.*)$ ]]; then
+    read -r -a listed <<<"${BASH_REMATCH[1]}"
+    for f in "${listed[@]}"; do
+      [[ "$f" == "$file" ]] && continue
+      case "$f" in
+        '${RUL_STDLIB}/'*) path="$RUL_STDLIB/${f#*/}" ;;
+        '${RUL_EXT}/'*) path="$RUL_EXT/${f#*/}" ;;
+        *) path="$f" ;;
+      esac
+      if [[ ! -f "$path" ]]; then
+        echo "[enzy] FAIL: linked file not found: $f" >&2
+        return 1
+      fi
+      printf '%s\n' "$path"
+    done
+  else
+    local d
+    for d in "${BUDGET_DIRS[@]}"; do
+      [[ -d "$d" ]] || continue
+      find "$d" -type f -name '*.rul' | sort
+    done
+  fi
+  printf '%s\n' "$file"
+}
+
+# build_gate_app <plain|optimize> -> build/gates/gate_app.<mode>
+build_gate_app() {
+  local mode="$1" out
+  out="$GATE_BUILD/gate_app.$mode"
+  local -a files=() flag=() bflag=()
+  if [[ ! -f "$GATE_APP" ]]; then
+    echo "[enzy] FAIL: $GATE_APP not found. The socket tests need the test application; it is not part of this checkout." >&2
+    return 1
+  fi
+  mkdir -p "$GATE_BUILD"
+  if [[ "$mode" == optimize ]]; then
+    flag=(--optimize)
+    bflag=(-O)
+  fi
+  local list
+  list="$(link_list "$GATE_APP")" || return 1
+  while IFS= read -r f; do files+=("$f"); done <<<"$list"
+  echo "[enzy] Building the test app ($mode, ${#files[@]} files)..." >&2
+  rul link "${flag[@]}" "${files[@]}" -o "$out.rl" >"$out.log" 2>&1 || {
+    cat "$out.log" >&2
+    echo "[enzy] FAIL: link failed ($mode)" >&2
+    return 1
+  }
+  rul build "${bflag[@]}" "$out.rl" -o "$out" >>"$out.log" 2>&1 || {
+    cat "$out.log" >&2
+    echo "[enzy] FAIL: build failed ($mode)" >&2
+    return 1
+  }
+  printf '%s\n' "$out"
+}
+
+_socket_child_pid=""
+_stop_socket_child() {
+  local sig="$1"
+  if [[ -n "${_socket_child_pid:-}" ]]; then
+    kill -TERM -- "-$_socket_child_pid" 2>/dev/null || kill -TERM "$_socket_child_pid" 2>/dev/null || true
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 -- "-$_socket_child_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL -- "-$_socket_child_pid" 2>/dev/null || kill -KILL "$_socket_child_pid" 2>/dev/null || true
+    wait "$_socket_child_pid" 2>/dev/null || true
+    _socket_child_pid=""
+  fi
+  exit $((128 + sig))
+}
+
+run_test_sockets() {
+  local f mode bin rc=0 step_rc=0
+  for f in "$REACTOR_RUN" "$GATE_APP"; do
+    if [[ ! -f "$f" ]]; then
+      echo "[enzy] FAIL: $f not found. test-sockets needs the reactor tests and the test application." >&2
+      return 1
+    fi
+  done
+  trap '_stop_socket_child 2' INT
+  trap '_stop_socket_child 15' TERM
+  trap '_stop_socket_child 1' HUP
+  for mode in plain optimize; do
+    bin="$(build_gate_app "$mode")" || { trap - INT TERM HUP; return 1; }
+    echo "[enzy] Reactor socket tests on the $mode build..."
+    setsid python3 "$REACTOR_RUN" --binary "$bin" &
+    _socket_child_pid=$!
+    step_rc=0
+    wait "$_socket_child_pid" || step_rc=$?
+    _socket_child_pid=""
+    if ((step_rc != 0)); then
+      echo "[enzy] FAIL: reactor socket tests failed ($mode build)" >&2
+      rc=1
+    fi
+  done
+  trap - INT TERM HUP
+  ((rc == 0)) || return 1
+  echo "[enzy] test-sockets: passed on the plain and the --optimize build"
+}
+
+# gates [--only N[,N]] [--binary <path>]
+run_gates() {
+  local binary="" only=""
+  while (($#)); do
+    case "$1" in
+      --only)
+        if (($# < 2)) || [[ -z "$2" ]]; then
+          echo "build.sh: --only needs gate numbers, like 2 or 1,3" >&2
+          return 2
+        fi
+        only="$2"
+        shift 2
+        ;;
+      --binary)
+        if (($# < 2)) || [[ -z "$2" ]]; then
+          echo "build.sh: --binary needs a path" >&2
+          return 2
+        fi
+        binary="$2"
+        shift 2
+        ;;
+      *) echo "Usage: $0 gates [--only N[,N]] [--binary <path>]" >&2; return 2 ;;
+    esac
+  done
+  if [[ ! -f "$GATES_RUN" ]]; then
+    echo "[enzy] FAIL: $GATES_RUN not found" >&2
+    return 1
+  fi
+  if [[ -z "$binary" ]]; then
+    binary="$(build_gate_app optimize)" || return 1
+  fi
+  local -a args=(--binary "$binary")
+  [[ -z "$only" ]] || args+=(--only "$only")
+  exec python3 "$GATES_RUN" "${args[@]}"
+}
+
 case "$cmd" in
   check)
     run_check
@@ -276,6 +428,13 @@ case "$cmd" in
   deps)
     run_deps
     ;;
+  test-sockets)
+    run_test_sockets
+    ;;
+  gates)
+    shift
+    run_gates "$@"
+    ;;
   _run-one)
     # Internal: worker used by test-core.
     run_one_test "${2:?test id required}" "${3:?test file required}"
@@ -287,7 +446,7 @@ case "$cmd" in
     run_gen_test
     ;;
   *)
-    echo "Usage: $0 {check|budget|deps|test-core|cli|gen|all}" >&2
+    echo "Usage: $0 {check|budget|deps|test-core|cli|gen|test-sockets|gates [--only N] [--binary <path>]|all}" >&2
     exit 2
     ;;
 esac
