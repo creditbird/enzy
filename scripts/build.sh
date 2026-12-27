@@ -15,7 +15,7 @@ BUDGET_DIRS=(src/wire src/auth src/reactor)
 # Pinned sources that tests may link. `deps` fetches them; set the two variables
 # to use copies you already have.
 RUL_TAG=v1.3.3
-RUL_EXT_REV=8400d3495f437986318c085ae933b7012c12ba7c
+RUL_EXT_REV=e999a8ff8d79a172797ff6da29a785231dba8538
 export RUL_STDLIB="${RUL_STDLIB:-build/deps/rul/stdlib}"
 export RUL_EXT="${RUL_EXT:-build/deps/rul-ext}"
 
@@ -218,6 +218,23 @@ run_test_core() {
     return 1
   fi
   echo "[enzy] test-core: ${total} test(s) passed in both modes ($((SECONDS - start))s)"
+  run_sql_offline
+}
+
+run_sql_offline() {
+  echo "[enzy] Running enzy sql offline analyzer tests (plain + --optimize)..."
+  rm -rf build/test-sql
+  mkdir -p build/test-sql
+  local mode out
+  local -a flag
+  for mode in plain optimize; do
+    flag=()
+    [[ "$mode" == optimize ]] && flag=(--optimize)
+    out="build/test-sql/cli.$mode"
+    rul link "${flag[@]}" src/cli/enzy_sql.rul tests/sql/enzy_sql_main.rul -o "$out.rl" >/dev/null
+    rul build "${flag[@]}" -o "$out" "$out.rl" >/dev/null
+    python3 -B tests/sql/check_cli.py "$out" --fuzz 300 --seed 1
+  done
 }
 
 run_budget() {
