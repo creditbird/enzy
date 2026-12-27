@@ -35,8 +35,9 @@ Region footprint: `14/64` total (`5/5` Enzy runtime + `4` `json_tape` + `4` `sql
 - Pins the server under test to a single logical CPU (`--server-cpu 0`, plus `GOMAXPROCS=1` for Go) for apples-to-apples single-reactor / 1-worker parity.
 - Automatically excludes the server CPU and its SMT/HT sibling when pinning the load generator (`--loadgen-cpus auto`).
 - Rotates target execution order across rounds (Latin-square rotation) against freshly seeded SQLite WAL databases.
-- Runs a 13-assertion HTTP contract smoke test on Round 1 for every target.
+- Runs a 14-assertion HTTP contract smoke test on Round 1 for every target.
 - Measures cold start to `GET /health` `200`, idle `VmRSS`, peak `VmHWM`, `server_cpu_pct`, `loadgen_cpu_pct`, throughput (RPS), latency percentiles (`p50`/`p95`/`p99`), and verifies `0%` HTTP errors and 100% valid JSON on every response.
+- Note: `enzy_orders` embeds its listen address at build time (`benchmarks/enzy_orders/build.sh --listen 127.0.0.1:<port>`), so passing a custom `--port` to `benchmarks/run.py` requires rebuilding `enzy_orders` with the matching `--listen`.
 
 ### Pure-Python Multi-Process Driver (Zero Dependencies)
 
