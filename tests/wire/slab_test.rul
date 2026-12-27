@@ -1,0 +1,1810 @@
+# link: src/wire/enzy_wire.rul tests/wire/slab_test.rul
+# Tiered static slab regression tests: fast slot, large-cell promotion,
+# tx_reserve/tx_escape across promotion, pool release/exhaustion, and isolation.
+
+cap 0x0
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+
+import func enzy_wire::init 0
+import func enzy_wire::config 1
+import func enzy_wire::tick 2
+import func enzy_wire::reset 3
+import func enzy_wire::feed 4
+import func enzy_wire::consumed 5
+import func enzy_wire::interim 6
+import func enzy_wire::finish 7
+import func enzy_wire::path_eq 8
+import func enzy_wire::segments 9
+import func enzy_wire::segment 10
+import func enzy_wire::seg_eq 11
+import func enzy_wire::query 12
+import func enzy_wire::header 13
+import func enzy_wire::known 14
+import func enzy_wire::begin 15
+import func enzy_wire::resp_header 16
+import func enzy_wire::retry_after 17
+import func enzy_wire::w_raw 18
+import func enzy_wire::w_byte 19
+import func enzy_wire::w_str 20
+import func enzy_wire::w_i64 21
+import func enzy_wire::w_f64 22
+import func enzy_wire::w_bool 23
+import func enzy_wire::w_null 24
+import func enzy_wire::tx_reserve 25
+import func enzy_wire::tx_escape 26
+import func enzy_wire::fail 27
+import func enzy_wire::fail_with 28
+import func enzy_wire::release 29
+export func test::main 44
+
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=16 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=17 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=18 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=2 hi=i64,f64 witness=i64
+proof auto rule=func_sig target=23 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=28 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=29 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=33 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=35 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=36 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=37 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=38 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=39 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=40 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=41 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=42 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=43 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=44 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=1 pre=owned post=owned
+func_region_effect func=1 slots=0..=1 pre=owned post=owned
+func_region_effect func=2 slots=0..=1 pre=owned post=owned
+func_region_effect func=3 slots=0..=1 pre=owned post=owned
+func_region_effect func=4 slots=0..=1 pre=owned post=owned
+func_region_effect func=5 slots=0..=1 pre=owned post=owned
+func_region_effect func=6 slots=0..=1 pre=owned post=owned
+func_region_effect func=7 slots=0..=1 pre=owned post=owned
+func_region_effect func=8 slots=0..=1 pre=owned post=owned
+func_region_effect func=9 slots=0..=1 pre=owned post=owned
+func_region_effect func=10 slots=0..=1 pre=owned post=owned
+func_region_effect func=11 slots=0..=1 pre=owned post=owned
+func_region_effect func=12 slots=0..=1 pre=owned post=owned
+func_region_effect func=13 slots=0..=1 pre=owned post=owned
+func_region_effect func=14 slots=0..=1 pre=owned post=owned
+func_region_effect func=15 slots=0..=1 pre=owned post=owned
+func_region_effect func=16 slots=0..=1 pre=owned post=owned
+func_region_effect func=17 slots=0..=1 pre=owned post=owned
+func_region_effect func=18 slots=0..=1 pre=owned post=owned
+func_region_effect func=19 slots=0..=1 pre=owned post=owned
+func_region_effect func=20 slots=0..=1 pre=owned post=owned
+func_region_effect func=21 slots=0..=1 pre=owned post=owned
+func_region_effect func=22 slots=0..=1 pre=owned post=owned
+func_region_effect func=23 slots=0..=1 pre=owned post=owned
+func_region_effect func=24 slots=0..=1 pre=owned post=owned
+func_region_effect func=25 slots=0..=1 pre=owned post=owned
+func_region_effect func=26 slots=0..=1 pre=owned post=owned
+func_region_effect func=27 slots=0..=1 pre=owned post=owned
+func_region_effect func=28 slots=0..=1 pre=owned post=owned
+func_region_effect func=29 slots=0..=1 pre=owned post=owned
+func_region_effect func=30 slots=0..=1 pre=owned post=owned
+func_region_effect func=31 slots=0..=1 pre=owned post=owned
+func_region_effect func=32 slots=0..=1 pre=owned post=owned
+func_region_effect func=33 slots=0..=1 pre=owned post=owned
+func_region_effect func=34 slots=0..=1 pre=owned post=owned
+func_region_effect func=35 slots=0..=1 pre=owned post=owned
+func_region_effect func=36 slots=0..=1 pre=owned post=owned
+func_region_effect func=37 slots=0..=1 pre=owned post=owned
+func_region_effect func=38 slots=0..=1 pre=owned post=owned
+func_region_effect func=39 slots=0..=1 pre=owned post=owned
+func_region_effect func=40 slots=0..=1 pre=owned post=owned
+func_region_effect func=41 slots=0..=1 pre=owned post=owned
+func_region_effect func=42 slots=0..=1 pre=owned post=owned
+func_region_effect func=43 slots=0..=1 pre=owned post=owned
+func_region_effect func=44 slots=0..=1 pre=owned post=owned
+
+data seg 0 {
+  R_SMALL = hex "474554202f70696e673f6b3d7620485454502f312e310d0a486f73743a20680d0a0d0a"
+  R_HEALTH = hex "474554202f6865616c746820485454502f312e310d0a486f73743a20680d0a0d0a"
+  R_CLEAN = hex "474554202f636c65616e20485454502f312e310d0a486f73743a20680d0a0d0a"
+  R_TENANT = hex "474554202f743f69643d3920485454502f312e310d0a486f73743a20680d0a582d54656e616e743a20616c7068610d0a582d4150492d4b65793a207365637265742d610d0a0d0a"
+  R_BIG_CL = hex "504f5354202f757020485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20373030300d0a0d0a"
+  R_BIG_CH = hex "504f5354202f636820485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a"
+  P_CH4000 = hex "6661300d0a"
+  P_CRLF = hex "0d0a"
+  P_CHEND = hex "300d0a0d0a"
+  P_GETSL = hex "474554202f"
+  P_TAIL = hex "20485454502f312e310d0a486f73743a20680d0a0d0a"
+  H_TIER = hex "582d54696572"
+  V_TWO = hex "74776f"
+  H_TENANT = hex "582d54656e616e74"
+  Q_ID = hex "6964"
+  W_OK = hex "6f6b"
+  W_TIER_HDR = hex "582d546965723a2074776f0d0a"
+  W_CL4200 = hex "436f6e74656e742d4c656e6774683a20343230300d0a"
+  W_503_HEAD = hex "485454502f312e3120353033205365727669636520556e617661696c61626c650d0a"
+  W_RETRY1 = hex "52657472792d41667465723a20310d0a"
+  RAW_ESC = hex "6122620a635c64096566"
+  WANT_ESC = hex "22615c22625c6e635c5c645c74656622"
+}
+
+# _lit(dst, pair)
+Func 30
+local %dst = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %i = 4
+
+# src = pair >> 32
+%src = ShrU %pair 32
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f30_m1 = CmpLt %i %n
+    $f30_m2 = MaskNot $f30_m1
+    BrIf $f30_m2 1
+    # setbyte(dst + i, cbyte(src + i))
+    $f30_t3 = Add %dst %i
+    $f30_t5 = Add %src %i
+    $f30_u6 = ConstDataLoad u8x1 0 $f30_t5
+    $f30_t4 = Cast $f30_u6
+    $f30_b7 = Cast u8x1 $f30_t4
+    RegionStore u8x1 0 $f30_t3 $f30_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return (dst << 32) | n
+$f30_t9 = Shl %dst 32
+$f30_t8 = BitOr $f30_t9 %n
+Return $f30_t8
+End 0
+
+# _same(span, pair)
+Func 31
+local %span = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %off = 4
+local %i = 5
+
+# src = pair >> 32
+%src = ShrU %pair 32
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# check(span >= 0)
+$f31_m1 = CmpLt %span 0
+$f31_m2 = MaskNot $f31_m1
+$f31_m3 = MaskNot $f31_m2
+If $f31_m3
+  $f31_z4 = Div 1 0
+End
+# check((span & 4294967295) == n)
+$f31_t5 = BitAnd %span 4294967295
+$f31_m6 = CmpEq $f31_t5 %n
+$f31_m7 = MaskNot $f31_m6
+If $f31_m7
+  $f31_z8 = Div 1 0
+End
+# off = span >> 32
+%off = ShrU %span 32
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f31_m9 = CmpLt %i %n
+    $f31_m10 = MaskNot $f31_m9
+    BrIf $f31_m10 1
+    # check(byte(off + i) == cbyte(src + i))
+    $f31_t12 = Add %off %i
+    $f31_u13 = RegionLoad u8x1 0 $f31_t12
+    $f31_t11 = Cast $f31_u13
+    $f31_t15 = Add %src %i
+    $f31_u16 = ConstDataLoad u8x1 0 $f31_t15
+    $f31_t14 = Cast $f31_u16
+    $f31_m17 = CmpEq $f31_t11 $f31_t14
+    $f31_m18 = MaskNot $f31_m17
+    If $f31_m18
+      $f31_z19 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _ends(ctx, pair)
+Func 32
+local %ctx = 0
+local %pair = 1
+local %out = 2
+local %n = 3
+local %have = 4
+
+# out = finish(ctx)
+%out = Call enzy_wire::finish(%ctx)
+# n = pair & 4294967295
+%n = BitAnd %pair 4294967295
+# have = out & 4294967295
+%have = BitAnd %out 4294967295
+# check(have >= n)
+$f32_m1 = CmpLt %have %n
+$f32_m2 = MaskNot $f32_m1
+$f32_m3 = MaskNot $f32_m2
+If $f32_m3
+  $f32_z4 = Div 1 0
+End
+# return _same((((out >> 32) + have - n) << 32) | n, pair)
+$f32_t10 = ShrU %out 32
+$f32_t9 = Add $f32_t10 %have
+$f32_t8 = Sub $f32_t9 %n
+$f32_t7 = Shl $f32_t8 32
+$f32_t6 = BitOr $f32_t7 %n
+$f32_t5 = Call 31($f32_t6, %pair)  # _same
+Return $f32_t5
+End 0
+
+# _is(ctx, pair)
+Func 33
+local %ctx = 0
+local %pair = 1
+
+# return _same(finish(ctx), pair)
+$f33_t2 = Call enzy_wire::finish(%ctx)
+$f33_t1 = Call 31($f33_t2, %pair)  # _same
+Return $f33_t1
+End 0
+
+# _slot_ctx(s)
+Func 34
+local %s = 0
+
+# return 1024 + s * 256
+$f34_t2 = Mul %s 256
+$f34_t1 = Add 1024 $f34_t2
+Return $f34_t1
+End 0
+
+# _slot_fast(s)
+Func 35
+local %s = 0
+
+# return BUF_SLOTS + s * FAST_SIZE
+$f35_t2 = Mul %s 16384
+$f35_t1 = Add 1048576 $f35_t2
+Return $f35_t1
+End 0
+
+# _copy(dst, src, n)
+Func 36
+local %dst = 0
+local %src = 1
+local %n = 2
+local %i = 3
+local %lim = 4
+
+# i = 0
+%i = 0
+# while i < n:
+Block
+  Loop proof=1
+    $f36_m1 = CmpLt %i %n
+    $f36_m2 = MaskNot $f36_m1
+    BrIf $f36_m2 1
+    # lim = i + 65536
+    %lim = Add %i 65536
+    # if lim > n:
+    $f36_m3 = CmpGt %lim %n
+    If $f36_m3
+      # lim = n
+      %lim = %n
+    End
+    # while i < lim:
+    Block
+      Loop proof=1
+        $f36_m4 = CmpLt %i %lim
+        $f36_m5 = MaskNot $f36_m4
+        BrIf $f36_m5 1
+        # setbyte(dst + i, byte(src + i))
+        $f36_t6 = Add %dst %i
+        $f36_t8 = Add %src %i
+        $f36_u9 = RegionLoad u8x1 0 $f36_t8
+        $f36_t7 = Cast $f36_u9
+        $f36_b10 = Cast u8x1 $f36_t7
+        RegionStore u8x1 0 $f36_t6 $f36_b10
+        # i = i + 1
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    Br 0
+  End
+End
+# return n
+Return %n
+End 0
+
+# _contains(span, pair)
+Func 37
+local %span = 0
+local %pair = 1
+local %off = 2
+local %n = 3
+local %src = 4
+local %m = 5
+local %i = 6
+local %end = 7
+local %j = 8
+local %ok = 9
+
+# off = span >> 32
+%off = ShrU %span 32
+# n = span & 4294967295
+%n = BitAnd %span 4294967295
+# src = pair >> 32
+%src = ShrU %pair 32
+# m = pair & 4294967295
+%m = BitAnd %pair 4294967295
+# if m > n:
+$f37_m1 = CmpGt %m %n
+If $f37_m1
+  # return 0
+  Return 0
+End
+# i = 0
+%i = 0
+# end = n - m + 1
+$f37_t2 = Sub %n %m
+%end = Add $f37_t2 1
+# while i < end:
+Block
+  Loop proof=1
+    $f37_m3 = CmpLt %i %end
+    $f37_m4 = MaskNot $f37_m3
+    BrIf $f37_m4 1
+    # j = 0
+    %j = 0
+    # ok = 1
+    %ok = 1
+    # while j < m:
+    Block
+      Loop proof=1
+        $f37_m5 = CmpLt %j %m
+        $f37_m6 = MaskNot $f37_m5
+        BrIf $f37_m6 1
+        # if byte(off + i + j) != cbyte(src + j):
+        $f37_t9 = Add %off %i
+        $f37_t8 = Add $f37_t9 %j
+        $f37_u10 = RegionLoad u8x1 0 $f37_t8
+        $f37_t7 = Cast $f37_u10
+        $f37_t12 = Add %src %j
+        $f37_u13 = ConstDataLoad u8x1 0 $f37_t12
+        $f37_t11 = Cast $f37_u13
+        $f37_m14 = CmpEq $f37_t7 $f37_t11
+        $f37_m15 = MaskNot $f37_m14
+        If $f37_m15
+          # ok = 0
+          %ok = 0
+          # break
+          Br 2
+        End
+        # j = j + 1
+        %j = Add %j 1
+        Br 0
+      End
+    End
+    # if ok == 1:
+    $f37_m16 = CmpEq %ok 1
+    If $f37_m16
+      # return 1
+      Return 1
+    End
+    # i = i + 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _body_off(span)
+Func 38
+local %span = 0
+local %off = 1
+local %n = 2
+local %i = 3
+local %sc0 = 4
+local %sc1 = 5
+
+# off = span >> 32
+%off = ShrU %span 32
+# n = span & 4294967295
+%n = BitAnd %span 4294967295
+# i = 0
+%i = 0
+# while i + 3 < n:
+Block
+  Loop proof=1
+    $f38_t1 = Add %i 3
+    $f38_m2 = CmpLt $f38_t1 %n
+    $f38_m3 = MaskNot $f38_m2
+    BrIf $f38_m3 1
+    # if byte(off + i) == 13 and byte(off + i + 1) == 10:
+    %sc0 = 0
+    $f38_t6 = Add %off %i
+    $f38_u7 = RegionLoad u8x1 0 $f38_t6
+    $f38_t5 = Cast $f38_u7
+    $f38_m8 = CmpEq $f38_t5 13
+    If $f38_m8
+      $f38_t11 = Add %off %i
+      $f38_t10 = Add $f38_t11 1
+      $f38_u12 = RegionLoad u8x1 0 $f38_t10
+      $f38_t9 = Cast $f38_u12
+      $f38_m13 = CmpEq $f38_t9 10
+      If $f38_m13
+        %sc0 = 1
+      End
+    End
+    $f38_m14 = CmpEq %sc0 1
+    If $f38_m14
+      # if byte(off + i + 2) == 13 and byte(off + i + 3) == 10:
+      %sc1 = 0
+      $f38_t18 = Add %off %i
+      $f38_t17 = Add $f38_t18 2
+      $f38_u19 = RegionLoad u8x1 0 $f38_t17
+      $f38_t16 = Cast $f38_u19
+      $f38_m20 = CmpEq $f38_t16 13
+      If $f38_m20
+        $f38_t23 = Add %off %i
+        $f38_t22 = Add $f38_t23 3
+        $f38_u24 = RegionLoad u8x1 0 $f38_t22
+        $f38_t21 = Cast $f38_u24
+        $f38_m25 = CmpEq $f38_t21 10
+        If $f38_m25
+          %sc1 = 1
+        End
+      End
+      $f38_m26 = CmpEq %sc1 1
+      If $f38_m26
+        # return off + i + 4
+        $f38_t28 = Add %off %i
+        $f38_t27 = Add $f38_t28 4
+        Return $f38_t27
+      End
+    End
+    # i = i + 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+# check(0 == 1)
+$f38_m29 = CmpEq 0 1
+$f38_m30 = MaskNot $f38_m29
+If $f38_m30
+  $f38_z31 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _feed_small(s, req)
+Func 39
+local %s = 0
+local %req = 1
+local %c = 2
+local %f = 3
+
+# c = _slot_ctx(s)
+%c = Call 34(%s)  # _slot_ctx
+# f = _slot_fast(s)
+%f = Call 35(%s)  # _slot_fast
+# release(c)
+$f39_v1 = Call enzy_wire::release(%c)
+# _lit(f, req)
+$f39_v2 = Call 30(%f, %req)  # _lit
+# reset(c, 0)
+$f39_v3 = Call enzy_wire::reset(%c, 0)
+# check(feed(c, req & 4294967295) == 1)
+$f39_t5 = BitAnd %req 4294967295
+$f39_t4 = Call enzy_wire::feed(%c, $f39_t5)
+$f39_m6 = CmpEq $f39_t4 1
+$f39_m7 = MaskNot $f39_m6
+If $f39_m7
+  $f39_z8 = Div 1 0
+End
+# return c
+Return %c
+End 0
+
+# _test_fast_slot()
+Func 40
+local %s = 0
+local %slot = 1
+local %c = 2
+local %off = 3
+local %f = 4
+local %i = 5
+local %out = 6
+local %o = 7
+local %n = 8
+local %b = 9
+
+# for s in range(2):
+%s = 0
+Block
+  Loop proof=1
+    $f40_m1 = CmpLt %s 2
+    $f40_m2 = MaskNot $f40_m1
+    BrIf $f40_m2 1
+    # slot = s * 5
+    %slot = Mul %s 5
+    # c = _feed_small(slot, PAIR(R_SMALL))
+    %c = Call 39(%slot, 35)  # _feed_small
+    # check(meta(c + F_CELL) == 0)
+    $f40_t4 = Add %c 251
+    $f40_t3 = RegionLoad i64x1 1 $f40_t4
+    $f40_m5 = CmpEq $f40_t3 0
+    $f40_m6 = MaskNot $f40_m5
+    If $f40_m6
+      $f40_z7 = Div 1 0
+    End
+    # check(meta(c + F_RXB) == 0)
+    $f40_t9 = Add %c 252
+    $f40_t8 = RegionLoad i64x1 1 $f40_t9
+    $f40_m10 = CmpEq $f40_t8 0
+    $f40_m11 = MaskNot $f40_m10
+    If $f40_m11
+      $f40_z12 = Div 1 0
+    End
+    # check(meta(c + F_DECB) == 0)
+    $f40_t14 = Add %c 253
+    $f40_t13 = RegionLoad i64x1 1 $f40_t14
+    $f40_m15 = CmpEq $f40_t13 0
+    $f40_m16 = MaskNot $f40_m15
+    If $f40_m16
+      $f40_z17 = Div 1 0
+    End
+    # check(meta(c + F_TXB) == 0)
+    $f40_t19 = Add %c 254
+    $f40_t18 = RegionLoad i64x1 1 $f40_t19
+    $f40_m20 = CmpEq $f40_t18 0
+    $f40_m21 = MaskNot $f40_m20
+    If $f40_m21
+      $f40_z22 = Div 1 0
+    End
+    # begin(c, 200, 2)
+    $f40_v23 = Call enzy_wire::begin(%c, 200, 2)
+    # off = tx_reserve(c, FAST_BODY)
+    %off = Call enzy_wire::tx_reserve(%c, 4096)
+    # f = _slot_fast(slot)
+    %f = Call 35(%slot)  # _slot_fast
+    # check(off == f + FAST_TX_AT + HEAD_ZONE)
+    $f40_t25 = Add %f 8192
+    $f40_t24 = Add $f40_t25 4096
+    $f40_m26 = CmpEq %off $f40_t24
+    $f40_m27 = MaskNot $f40_m26
+    If $f40_m27
+      $f40_z28 = Div 1 0
+    End
+    # check(meta(c + F_CELL) == 0)
+    $f40_t30 = Add %c 251
+    $f40_t29 = RegionLoad i64x1 1 $f40_t30
+    $f40_m31 = CmpEq $f40_t29 0
+    $f40_m32 = MaskNot $f40_m31
+    If $f40_m32
+      $f40_z33 = Div 1 0
+    End
+    # check(meta(c + F_TXB) == 0)
+    $f40_t35 = Add %c 254
+    $f40_t34 = RegionLoad i64x1 1 $f40_t35
+    $f40_m36 = CmpEq $f40_t34 0
+    $f40_m37 = MaskNot $f40_m36
+    If $f40_m37
+      $f40_z38 = Div 1 0
+    End
+    # for i in range(FAST_BODY):
+    %i = 0
+    Block
+      Loop proof=1
+        $f40_m39 = CmpLt %i 4096
+        $f40_m40 = MaskNot $f40_m39
+        BrIf $f40_m40 1
+        # setbyte(off + i, 65 + (i % 26))
+        $f40_t41 = Add %off %i
+        $f40_t43 = Rem %i 26
+        $f40_t42 = Add 65 $f40_t43
+        $f40_b44 = Cast u8x1 $f40_t42
+        RegionStore u8x1 0 $f40_t41 $f40_b44
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    # out = finish(c)
+    %out = Call enzy_wire::finish(%c)
+    # o = out >> 32
+    %o = ShrU %out 32
+    # n = out & 4294967295
+    %n = BitAnd %out 4294967295
+    # check(o >= f + FAST_TX_AT)
+    $f40_t45 = Add %f 8192
+    $f40_m46 = CmpLt %o $f40_t45
+    $f40_m47 = MaskNot $f40_m46
+    $f40_m48 = MaskNot $f40_m47
+    If $f40_m48
+      $f40_z49 = Div 1 0
+    End
+    # check(o + n == f + FAST_SIZE)
+    $f40_t50 = Add %o %n
+    $f40_t51 = Add %f 16384
+    $f40_m52 = CmpEq $f40_t50 $f40_t51
+    $f40_m53 = MaskNot $f40_m52
+    If $f40_m53
+      $f40_z54 = Div 1 0
+    End
+    # b = _body_off(out)
+    %b = Call 38(%out)  # _body_off
+    # check(o + n - b == FAST_BODY)
+    $f40_t56 = Add %o %n
+    $f40_t55 = Sub $f40_t56 %b
+    $f40_m57 = CmpEq $f40_t55 4096
+    $f40_m58 = MaskNot $f40_m57
+    If $f40_m58
+      $f40_z59 = Div 1 0
+    End
+    # for i in range(FAST_BODY):
+    %i = 0
+    Block
+      Loop proof=1
+        $f40_m60 = CmpLt %i 4096
+        $f40_m61 = MaskNot $f40_m60
+        BrIf $f40_m61 1
+        # check(byte(b + i) == 65 + (i % 26))
+        $f40_t63 = Add %b %i
+        $f40_u64 = RegionLoad u8x1 0 $f40_t63
+        $f40_t62 = Cast $f40_u64
+        $f40_t66 = Rem %i 26
+        $f40_t65 = Add 65 $f40_t66
+        $f40_m67 = CmpEq $f40_t62 $f40_t65
+        $f40_m68 = MaskNot $f40_m67
+        If $f40_m68
+          $f40_z69 = Div 1 0
+        End
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    # release(c)
+    $f40_v70 = Call enzy_wire::release(%c)
+    %s = Add %s 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _test_tx_upgrade()
+Func 41
+local %c = 0
+local %h1 = 1
+local %v1 = 2
+local %off1 = 3
+local %i = 4
+local %off2 = 5
+local %out = 6
+local %b = 7
+local %off = 8
+local %out2 = 9
+local %b2 = 10
+
+# c = _feed_small(0, PAIR(R_SMALL))
+%c = Call 39(0, 35)  # _feed_small
+# begin(c, 200, 2)
+$f41_v1 = Call enzy_wire::begin(%c, 200, 2)
+# h1 = _lit(LIT, PAIR(H_TIER))
+%h1 = Call 30(600000, 1374389534726)  # _lit
+# v1 = _lit(LIT + 64, PAIR(V_TWO))
+%v1 = Call 30(600064, 1400159338499)  # _lit
+# check(resp_header(c, h1, v1) == 0)
+$f41_t2 = Call enzy_wire::resp_header(%c, %h1, %v1)
+$f41_m3 = CmpEq $f41_t2 0
+$f41_m4 = MaskNot $f41_m3
+If $f41_m4
+  $f41_z5 = Div 1 0
+End
+# off1 = tx_reserve(c, 4000)
+%off1 = Call enzy_wire::tx_reserve(%c, 4000)
+# check(off1 == _slot_fast(0) + FAST_TX_AT + HEAD_ZONE)
+$f41_t8 = Call 35(0)  # _slot_fast
+$f41_t7 = Add $f41_t8 8192
+$f41_t6 = Add $f41_t7 4096
+$f41_m9 = CmpEq %off1 $f41_t6
+$f41_m10 = MaskNot $f41_m9
+If $f41_m10
+  $f41_z11 = Div 1 0
+End
+# check(meta(c + F_CELL) == 0)
+$f41_t13 = Add %c 251
+$f41_t12 = RegionLoad i64x1 1 $f41_t13
+$f41_m14 = CmpEq $f41_t12 0
+$f41_m15 = MaskNot $f41_m14
+If $f41_m15
+  $f41_z16 = Div 1 0
+End
+# for i in range(4000):
+%i = 0
+Block
+  Loop proof=1
+    $f41_m17 = CmpLt %i 4000
+    $f41_m18 = MaskNot $f41_m17
+    BrIf $f41_m18 1
+    # setbyte(off1 + i, 65)
+    $f41_t19 = Add %off1 %i
+    $f41_b20 = Cast u8x1 65
+    RegionStore u8x1 0 $f41_t19 $f41_b20
+    %i = Add %i 1
+    Br 0
+  End
+End
+# off2 = tx_reserve(c, 200)
+%off2 = Call enzy_wire::tx_reserve(%c, 200)
+# check(off2 == LARGE_AT + XHDR_AT + HEAD_ZONE + 4000)
+$f41_m21 = CmpEq %off2 3694496
+$f41_m22 = MaskNot $f41_m21
+If $f41_m22
+  $f41_z23 = Div 1 0
+End
+# check(meta(c + F_CELL) == 1)
+$f41_t25 = Add %c 251
+$f41_t24 = RegionLoad i64x1 1 $f41_t25
+$f41_m26 = CmpEq $f41_t24 1
+$f41_m27 = MaskNot $f41_m26
+If $f41_m27
+  $f41_z28 = Div 1 0
+End
+# check(meta(c + F_TXB) == LARGE_AT + XHDR_AT)
+$f41_t30 = Add %c 254
+$f41_t29 = RegionLoad i64x1 1 $f41_t30
+$f41_m31 = CmpEq $f41_t29 3686400
+$f41_m32 = MaskNot $f41_m31
+If $f41_m32
+  $f41_z33 = Div 1 0
+End
+# check(meta(G_POOL) == 1)
+$f41_t34 = RegionLoad i64x1 1 40960
+$f41_m35 = CmpEq $f41_t34 1
+$f41_m36 = MaskNot $f41_m35
+If $f41_m36
+  $f41_z37 = Div 1 0
+End
+# for i in range(200):
+%i = 0
+Block
+  Loop proof=1
+    $f41_m38 = CmpLt %i 200
+    $f41_m39 = MaskNot $f41_m38
+    BrIf $f41_m39 1
+    # setbyte(off2 + i, 66)
+    $f41_t40 = Add %off2 %i
+    $f41_b41 = Cast u8x1 66
+    RegionStore u8x1 0 $f41_t40 $f41_b41
+    %i = Add %i 1
+    Br 0
+  End
+End
+# out = finish(c)
+%out = Call enzy_wire::finish(%c)
+# check(_contains(out, PAIR(W_TIER_HDR)) == 1)
+$f41_t42 = Call 37(%out, 1464583847949)  # _contains
+$f41_m43 = CmpEq $f41_t42 1
+$f41_m44 = MaskNot $f41_m43
+If $f41_m44
+  $f41_z45 = Div 1 0
+End
+# check(_contains(out, PAIR(W_CL4200)) == 1)
+$f41_t46 = Call 37(%out, 1520418422806)  # _contains
+$f41_m47 = CmpEq $f41_t46 1
+$f41_m48 = MaskNot $f41_m47
+If $f41_m48
+  $f41_z49 = Div 1 0
+End
+# b = _body_off(out)
+%b = Call 38(%out)  # _body_off
+# check((out >> 32) + (out & 4294967295) - b == 4200)
+$f41_t52 = ShrU %out 32
+$f41_t53 = BitAnd %out 4294967295
+$f41_t51 = Add $f41_t52 $f41_t53
+$f41_t50 = Sub $f41_t51 %b
+$f41_m54 = CmpEq $f41_t50 4200
+$f41_m55 = MaskNot $f41_m54
+If $f41_m55
+  $f41_z56 = Div 1 0
+End
+# for i in range(4000):
+%i = 0
+Block
+  Loop proof=1
+    $f41_m57 = CmpLt %i 4000
+    $f41_m58 = MaskNot $f41_m57
+    BrIf $f41_m58 1
+    # check(byte(b + i) == 65)
+    $f41_t60 = Add %b %i
+    $f41_u61 = RegionLoad u8x1 0 $f41_t60
+    $f41_t59 = Cast $f41_u61
+    $f41_m62 = CmpEq $f41_t59 65
+    $f41_m63 = MaskNot $f41_m62
+    If $f41_m63
+      $f41_z64 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# for i in range(200):
+%i = 0
+Block
+  Loop proof=1
+    $f41_m65 = CmpLt %i 200
+    $f41_m66 = MaskNot $f41_m65
+    BrIf $f41_m66 1
+    # check(byte(b + 4000 + i) == 66)
+    $f41_t69 = Add %b 4000
+    $f41_t68 = Add $f41_t69 %i
+    $f41_u70 = RegionLoad u8x1 0 $f41_t68
+    $f41_t67 = Cast $f41_u70
+    $f41_m71 = CmpEq $f41_t67 66
+    $f41_m72 = MaskNot $f41_m71
+    If $f41_m72
+      $f41_z73 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# reset(c, 0)
+$f41_v74 = Call enzy_wire::reset(%c, 0)
+# check(meta(c + F_CELL) == 0)
+$f41_t76 = Add %c 251
+$f41_t75 = RegionLoad i64x1 1 $f41_t76
+$f41_m77 = CmpEq $f41_t75 0
+$f41_m78 = MaskNot $f41_m77
+If $f41_m78
+  $f41_z79 = Div 1 0
+End
+# check(meta(c + F_TXB) == 0)
+$f41_t81 = Add %c 254
+$f41_t80 = RegionLoad i64x1 1 $f41_t81
+$f41_m82 = CmpEq $f41_t80 0
+$f41_m83 = MaskNot $f41_m82
+If $f41_m83
+  $f41_z84 = Div 1 0
+End
+# check(meta(G_POOL) == 0)
+$f41_t85 = RegionLoad i64x1 1 40960
+$f41_m86 = CmpEq $f41_t85 0
+$f41_m87 = MaskNot $f41_m86
+If $f41_m87
+  $f41_z88 = Div 1 0
+End
+# c = _feed_small(0, PAIR(R_SMALL))
+%c = Call 39(0, 35)  # _feed_small
+# begin(c, 200, 1)
+$f41_v89 = Call enzy_wire::begin(%c, 200, 1)
+# off = tx_reserve(c, 4092)
+%off = Call enzy_wire::tx_reserve(%c, 4092)
+# check(meta(c + F_CELL) == 0)
+$f41_t91 = Add %c 251
+$f41_t90 = RegionLoad i64x1 1 $f41_t91
+$f41_m92 = CmpEq $f41_t90 0
+$f41_m93 = MaskNot $f41_m92
+If $f41_m93
+  $f41_z94 = Div 1 0
+End
+# for i in range(4082):
+%i = 0
+Block
+  Loop proof=1
+    $f41_m95 = CmpLt %i 4082
+    $f41_m96 = MaskNot $f41_m95
+    BrIf $f41_m96 1
+    # setbyte(off + i, 120)
+    $f41_t97 = Add %off %i
+    $f41_b98 = Cast u8x1 120
+    RegionStore u8x1 0 $f41_t97 $f41_b98
+    %i = Add %i 1
+    Br 0
+  End
+End
+# _lit(off + 4082, PAIR(RAW_ESC))
+$f41_t100 = Add %off 4082
+$f41_v99 = Call 30($f41_t100, 1829656068106)  # _lit
+# check(tx_escape(c, LEN(RAW_ESC)) == 0)
+$f41_t101 = Call enzy_wire::tx_escape(%c, 10)
+$f41_m102 = CmpEq $f41_t101 0
+$f41_m103 = MaskNot $f41_m102
+If $f41_m103
+  $f41_z104 = Div 1 0
+End
+# check(meta(c + F_CELL) == 1)
+$f41_t106 = Add %c 251
+$f41_t105 = RegionLoad i64x1 1 $f41_t106
+$f41_m107 = CmpEq $f41_t105 1
+$f41_m108 = MaskNot $f41_m107
+If $f41_m108
+  $f41_z109 = Div 1 0
+End
+# check(meta(c + F_TXB) == LARGE_AT + XHDR_AT)
+$f41_t111 = Add %c 254
+$f41_t110 = RegionLoad i64x1 1 $f41_t111
+$f41_m112 = CmpEq $f41_t110 3686400
+$f41_m113 = MaskNot $f41_m112
+If $f41_m113
+  $f41_z114 = Div 1 0
+End
+# out2 = finish(c)
+%out2 = Call enzy_wire::finish(%c)
+# b2 = _body_off(out2)
+%b2 = Call 38(%out2)  # _body_off
+# check((out2 >> 32) + (out2 & 4294967295) - b2 == 4082 + LEN(WANT_ESC))
+$f41_t117 = ShrU %out2 32
+$f41_t118 = BitAnd %out2 4294967295
+$f41_t116 = Add $f41_t117 $f41_t118
+$f41_t115 = Sub $f41_t116 %b2
+$f41_m119 = CmpEq $f41_t115 4098
+$f41_m120 = MaskNot $f41_m119
+If $f41_m120
+  $f41_z121 = Div 1 0
+End
+# for i in range(4082):
+%i = 0
+Block
+  Loop proof=1
+    $f41_m122 = CmpLt %i 4082
+    $f41_m123 = MaskNot $f41_m122
+    BrIf $f41_m123 1
+    # check(byte(b2 + i) == 120)
+    $f41_t125 = Add %b2 %i
+    $f41_u126 = RegionLoad u8x1 0 $f41_t125
+    $f41_t124 = Cast $f41_u126
+    $f41_m127 = CmpEq $f41_t124 120
+    $f41_m128 = MaskNot $f41_m127
+    If $f41_m128
+      $f41_z129 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# _same(((b2 + 4082) << 32) | LEN(WANT_ESC), PAIR(WANT_ESC))
+$f41_t133 = Add %b2 4082
+$f41_t132 = Shl $f41_t133 32
+$f41_t131 = BitOr $f41_t132 16
+$f41_v130 = Call 31($f41_t131, 1872605741072)  # _same
+# release(c)
+$f41_v134 = Call enzy_wire::release(%c)
+# check(meta(G_POOL) == 0)
+$f41_t135 = RegionLoad i64x1 1 40960
+$f41_m136 = CmpEq $f41_t135 0
+$f41_m137 = MaskNot $f41_m136
+If $f41_m137
+  $f41_z138 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _test_rx_and_dec_upgrade()
+Func 42
+local %c = 0
+local %h = 1
+local %i = 2
+local %total = 3
+local %body = 4
+local %bo = 5
+local %p = 6
+local %ctot = 7
+local %cbody = 8
+local %cbo = 9
+local %f = 10
+local %tlen = 11
+local %seg = 12
+local %so = 13
+
+# c = _slot_ctx(0)
+%c = Call 34(0)  # _slot_ctx
+# release(c)
+$f42_v1 = Call enzy_wire::release(%c)
+# h = _lit(SRC, PAIR(R_BIG_CL)) & 4294967295
+$f42_t2 = Call 30(65536, 734439407668)  # _lit
+%h = BitAnd $f42_t2 4294967295
+# for i in range(7000):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m3 = CmpLt %i 7000
+    $f42_m4 = MaskNot $f42_m3
+    BrIf $f42_m4 1
+    # setbyte(SRC + h + i, 32 + (i * 31 + 7) % 95)
+    $f42_t6 = Add 65536 %h
+    $f42_t5 = Add $f42_t6 %i
+    $f42_t10 = Mul %i 31
+    $f42_t9 = Add $f42_t10 7
+    $f42_t8 = Rem $f42_t9 95
+    $f42_t7 = Add 32 $f42_t8
+    $f42_b11 = Cast u8x1 $f42_t7
+    RegionStore u8x1 0 $f42_t5 $f42_b11
+    %i = Add %i 1
+    Br 0
+  End
+End
+# total = h + 7000
+%total = Add %h 7000
+# reset(c, 0)
+$f42_v12 = Call enzy_wire::reset(%c, 0)
+# _copy(_slot_fast(0), SRC, 500)
+$f42_t14 = Call 35(0)  # _slot_fast
+$f42_v13 = Call 36($f42_t14, 65536, 500)  # _copy
+# check(feed(c, 500) == 0)
+$f42_t15 = Call enzy_wire::feed(%c, 500)
+$f42_m16 = CmpEq $f42_t15 0
+$f42_m17 = MaskNot $f42_m16
+If $f42_m17
+  $f42_z18 = Div 1 0
+End
+# check(meta(c + F_CELL) == 1)
+$f42_t20 = Add %c 251
+$f42_t19 = RegionLoad i64x1 1 $f42_t20
+$f42_m21 = CmpEq $f42_t19 1
+$f42_m22 = MaskNot $f42_m21
+If $f42_m22
+  $f42_z23 = Div 1 0
+End
+# check(meta(c + F_RXB) == LARGE_AT)
+$f42_t25 = Add %c 252
+$f42_t24 = RegionLoad i64x1 1 $f42_t25
+$f42_m26 = CmpEq $f42_t24 3145728
+$f42_m27 = MaskNot $f42_m26
+If $f42_m27
+  $f42_z28 = Div 1 0
+End
+# check(meta(G_POOL) == 1)
+$f42_t29 = RegionLoad i64x1 1 40960
+$f42_m30 = CmpEq $f42_t29 1
+$f42_m31 = MaskNot $f42_m30
+If $f42_m31
+  $f42_z32 = Div 1 0
+End
+# _copy(meta(c + F_RXB) + 500, SRC + 500, total - 500)
+$f42_t36 = Add %c 252
+$f42_t35 = RegionLoad i64x1 1 $f42_t36
+$f42_t34 = Add $f42_t35 500
+$f42_t37 = Sub %total 500
+$f42_v33 = Call 36($f42_t34, 66036, $f42_t37)  # _copy
+# check(feed(c, total - 500) == 1)
+$f42_t39 = Sub %total 500
+$f42_t38 = Call enzy_wire::feed(%c, $f42_t39)
+$f42_m40 = CmpEq $f42_t38 1
+$f42_m41 = MaskNot $f42_m40
+If $f42_m41
+  $f42_z42 = Div 1 0
+End
+# body = meta(c + 3)
+$f42_t43 = Add %c 3
+%body = RegionLoad i64x1 1 $f42_t43
+# check((body & 4294967295) == 7000)
+$f42_t44 = BitAnd %body 4294967295
+$f42_m45 = CmpEq $f42_t44 7000
+$f42_m46 = MaskNot $f42_m45
+If $f42_m46
+  $f42_z47 = Div 1 0
+End
+# bo = body >> 32
+%bo = ShrU %body 32
+# for i in range(7000):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m48 = CmpLt %i 7000
+    $f42_m49 = MaskNot $f42_m48
+    BrIf $f42_m49 1
+    # check(byte(bo + i) == 32 + (i * 31 + 7) % 95)
+    $f42_t51 = Add %bo %i
+    $f42_u52 = RegionLoad u8x1 0 $f42_t51
+    $f42_t50 = Cast $f42_u52
+    $f42_t56 = Mul %i 31
+    $f42_t55 = Add $f42_t56 7
+    $f42_t54 = Rem $f42_t55 95
+    $f42_t53 = Add 32 $f42_t54
+    $f42_m57 = CmpEq $f42_t50 $f42_t53
+    $f42_m58 = MaskNot $f42_m57
+    If $f42_m58
+      $f42_z59 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# release(c)
+$f42_v60 = Call enzy_wire::release(%c)
+# check(meta(G_POOL) == 0)
+$f42_t61 = RegionLoad i64x1 1 40960
+$f42_m62 = CmpEq $f42_t61 0
+$f42_m63 = MaskNot $f42_m62
+If $f42_m63
+  $f42_z64 = Div 1 0
+End
+# check(meta(c + F_RXB) == 0)
+$f42_t66 = Add %c 252
+$f42_t65 = RegionLoad i64x1 1 $f42_t66
+$f42_m67 = CmpEq $f42_t65 0
+$f42_m68 = MaskNot $f42_m67
+If $f42_m68
+  $f42_z69 = Div 1 0
+End
+# check(meta(c + F_CELL) == 0)
+$f42_t71 = Add %c 251
+$f42_t70 = RegionLoad i64x1 1 $f42_t71
+$f42_m72 = CmpEq $f42_t70 0
+$f42_m73 = MaskNot $f42_m72
+If $f42_m73
+  $f42_z74 = Div 1 0
+End
+# p = SRC + (_lit(SRC, PAIR(R_BIG_CH)) & 4294967295)
+$f42_t76 = Call 30(65536, 957777707066)  # _lit
+$f42_t75 = BitAnd $f42_t76 4294967295
+%p = Add 65536 $f42_t75
+# p = p + (_lit(p, PAIR(P_CH4000)) & 4294967295)
+$f42_t78 = Call 30(%p, 1206885810181)  # _lit
+$f42_t77 = BitAnd $f42_t78 4294967295
+%p = Add %p $f42_t77
+# for i in range(4000):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m79 = CmpLt %i 4000
+    $f42_m80 = MaskNot $f42_m79
+    BrIf $f42_m80 1
+    # setbyte(p + i, 65 + (i % 26))
+    $f42_t81 = Add %p %i
+    $f42_t83 = Rem %i 26
+    $f42_t82 = Add 65 $f42_t83
+    $f42_b84 = Cast u8x1 $f42_t82
+    RegionStore u8x1 0 $f42_t81 $f42_b84
+    %i = Add %i 1
+    Br 0
+  End
+End
+# p = p + 4000
+%p = Add %p 4000
+# p = p + (_lit(p, PAIR(P_CRLF)) & 4294967295)
+$f42_t86 = Call 30(%p, 1228360646658)  # _lit
+$f42_t85 = BitAnd $f42_t86 4294967295
+%p = Add %p $f42_t85
+# p = p + (_lit(p, PAIR(P_CH4000)) & 4294967295)
+$f42_t88 = Call 30(%p, 1206885810181)  # _lit
+$f42_t87 = BitAnd $f42_t88 4294967295
+%p = Add %p $f42_t87
+# for i in range(4000):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m89 = CmpLt %i 4000
+    $f42_m90 = MaskNot $f42_m89
+    BrIf $f42_m90 1
+    # setbyte(p + i, 97 + (i % 26))
+    $f42_t91 = Add %p %i
+    $f42_t93 = Rem %i 26
+    $f42_t92 = Add 97 $f42_t93
+    $f42_b94 = Cast u8x1 $f42_t92
+    RegionStore u8x1 0 $f42_t91 $f42_b94
+    %i = Add %i 1
+    Br 0
+  End
+End
+# p = p + 4000
+%p = Add %p 4000
+# p = p + (_lit(p, PAIR(P_CRLF)) & 4294967295)
+$f42_t96 = Call 30(%p, 1228360646658)  # _lit
+$f42_t95 = BitAnd $f42_t96 4294967295
+%p = Add %p $f42_t95
+# p = p + (_lit(p, PAIR(P_CHEND)) & 4294967295)
+$f42_t98 = Call 30(%p, 1236950581253)  # _lit
+$f42_t97 = BitAnd $f42_t98 4294967295
+%p = Add %p $f42_t97
+# ctot = p - SRC
+%ctot = Sub %p 65536
+# reset(c, 0)
+$f42_v99 = Call enzy_wire::reset(%c, 0)
+# _copy(_slot_fast(0), SRC, FAST_RX)
+$f42_t101 = Call 35(0)  # _slot_fast
+$f42_v100 = Call 36($f42_t101, 65536, 6144)  # _copy
+# check(feed(c, FAST_RX) == 0)
+$f42_t102 = Call enzy_wire::feed(%c, 6144)
+$f42_m103 = CmpEq $f42_t102 0
+$f42_m104 = MaskNot $f42_m103
+If $f42_m104
+  $f42_z105 = Div 1 0
+End
+# check(meta(c + F_CELL) == 1)
+$f42_t107 = Add %c 251
+$f42_t106 = RegionLoad i64x1 1 $f42_t107
+$f42_m108 = CmpEq $f42_t106 1
+$f42_m109 = MaskNot $f42_m108
+If $f42_m109
+  $f42_z110 = Div 1 0
+End
+# check(meta(c + F_RXB) == LARGE_AT)
+$f42_t112 = Add %c 252
+$f42_t111 = RegionLoad i64x1 1 $f42_t112
+$f42_m113 = CmpEq $f42_t111 3145728
+$f42_m114 = MaskNot $f42_m113
+If $f42_m114
+  $f42_z115 = Div 1 0
+End
+# _copy(meta(c + F_RXB) + FAST_RX, SRC + FAST_RX, ctot - FAST_RX)
+$f42_t119 = Add %c 252
+$f42_t118 = RegionLoad i64x1 1 $f42_t119
+$f42_t117 = Add $f42_t118 6144
+$f42_t120 = Sub %ctot 6144
+$f42_v116 = Call 36($f42_t117, 71680, $f42_t120)  # _copy
+# check(feed(c, ctot - FAST_RX) == 1)
+$f42_t122 = Sub %ctot 6144
+$f42_t121 = Call enzy_wire::feed(%c, $f42_t122)
+$f42_m123 = CmpEq $f42_t121 1
+$f42_m124 = MaskNot $f42_m123
+If $f42_m124
+  $f42_z125 = Div 1 0
+End
+# cbody = meta(c + 3)
+$f42_t126 = Add %c 3
+%cbody = RegionLoad i64x1 1 $f42_t126
+# check((cbody & 4294967295) == 8000)
+$f42_t127 = BitAnd %cbody 4294967295
+$f42_m128 = CmpEq $f42_t127 8000
+$f42_m129 = MaskNot $f42_m128
+If $f42_m129
+  $f42_z130 = Div 1 0
+End
+# cbo = cbody >> 32
+%cbo = ShrU %cbody 32
+# for i in range(4000):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m131 = CmpLt %i 4000
+    $f42_m132 = MaskNot $f42_m131
+    BrIf $f42_m132 1
+    # check(byte(cbo + i) == 65 + (i % 26))
+    $f42_t134 = Add %cbo %i
+    $f42_u135 = RegionLoad u8x1 0 $f42_t134
+    $f42_t133 = Cast $f42_u135
+    $f42_t137 = Rem %i 26
+    $f42_t136 = Add 65 $f42_t137
+    $f42_m138 = CmpEq $f42_t133 $f42_t136
+    $f42_m139 = MaskNot $f42_m138
+    If $f42_m139
+      $f42_z140 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# for i in range(4000):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m141 = CmpLt %i 4000
+    $f42_m142 = MaskNot $f42_m141
+    BrIf $f42_m142 1
+    # check(byte(cbo + 4000 + i) == 97 + (i % 26))
+    $f42_t145 = Add %cbo 4000
+    $f42_t144 = Add $f42_t145 %i
+    $f42_u146 = RegionLoad u8x1 0 $f42_t144
+    $f42_t143 = Cast $f42_u146
+    $f42_t148 = Rem %i 26
+    $f42_t147 = Add 97 $f42_t148
+    $f42_m149 = CmpEq $f42_t143 $f42_t147
+    $f42_m150 = MaskNot $f42_m149
+    If $f42_m150
+      $f42_z151 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# release(c)
+$f42_v152 = Call enzy_wire::release(%c)
+# check(meta(G_POOL) == 0)
+$f42_t153 = RegionLoad i64x1 1 40960
+$f42_m154 = CmpEq $f42_t153 0
+$f42_m155 = MaskNot $f42_m154
+If $f42_m155
+  $f42_z156 = Div 1 0
+End
+# f = _slot_fast(0)
+%f = Call 35(0)  # _slot_fast
+# _lit(f, PAIR(P_GETSL))
+$f42_v157 = Call 30(%f, 1258425417733)  # _lit
+# for i in range(2999):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m158 = CmpLt %i 2999
+    $f42_m159 = MaskNot $f42_m158
+    BrIf $f42_m159 1
+    # setbyte(f + 5 + i, 122)
+    $f42_t161 = Add %f 5
+    $f42_t160 = Add $f42_t161 %i
+    $f42_b162 = Cast u8x1 122
+    RegionStore u8x1 0 $f42_t160 $f42_b162
+    %i = Add %i 1
+    Br 0
+  End
+End
+# tlen = 5 + 2999 + (_lit(f + 5 + 2999, PAIR(P_TAIL)) & 4294967295)
+$f42_t166 = Add %f 5
+$f42_t165 = Add $f42_t166 2999
+$f42_t164 = Call 30($f42_t165, 1279900254230)  # _lit
+$f42_t163 = BitAnd $f42_t164 4294967295
+%tlen = Add 3004 $f42_t163
+# check(tlen <= FAST_RX)
+$f42_m167 = CmpGt %tlen 6144
+$f42_m168 = MaskNot $f42_m167
+$f42_m169 = MaskNot $f42_m168
+If $f42_m169
+  $f42_z170 = Div 1 0
+End
+# reset(c, 0)
+$f42_v171 = Call enzy_wire::reset(%c, 0)
+# check(feed(c, tlen) == 1)
+$f42_t172 = Call enzy_wire::feed(%c, %tlen)
+$f42_m173 = CmpEq $f42_t172 1
+$f42_m174 = MaskNot $f42_m173
+If $f42_m174
+  $f42_z175 = Div 1 0
+End
+# check(meta(c + F_RXB) == 0)
+$f42_t177 = Add %c 252
+$f42_t176 = RegionLoad i64x1 1 $f42_t177
+$f42_m178 = CmpEq $f42_t176 0
+$f42_m179 = MaskNot $f42_m178
+If $f42_m179
+  $f42_z180 = Div 1 0
+End
+# check(meta(c + F_CELL) == 1)
+$f42_t182 = Add %c 251
+$f42_t181 = RegionLoad i64x1 1 $f42_t182
+$f42_m183 = CmpEq $f42_t181 1
+$f42_m184 = MaskNot $f42_m183
+If $f42_m184
+  $f42_z185 = Div 1 0
+End
+# check(meta(c + F_DECB) == LARGE_AT + DEC_AT)
+$f42_t187 = Add %c 253
+$f42_t186 = RegionLoad i64x1 1 $f42_t187
+$f42_m188 = CmpEq $f42_t186 3670016
+$f42_m189 = MaskNot $f42_m188
+If $f42_m189
+  $f42_z190 = Div 1 0
+End
+# seg = segment(c, 0)
+%seg = Call enzy_wire::segment(%c, 0)
+# check((seg & 4294967295) == 2999)
+$f42_t191 = BitAnd %seg 4294967295
+$f42_m192 = CmpEq $f42_t191 2999
+$f42_m193 = MaskNot $f42_m192
+If $f42_m193
+  $f42_z194 = Div 1 0
+End
+# so = seg >> 32
+%so = ShrU %seg 32
+# for i in range(2999):
+%i = 0
+Block
+  Loop proof=1
+    $f42_m195 = CmpLt %i 2999
+    $f42_m196 = MaskNot $f42_m195
+    BrIf $f42_m196 1
+    # check(byte(so + i) == 122)
+    $f42_t198 = Add %so %i
+    $f42_u199 = RegionLoad u8x1 0 $f42_t198
+    $f42_t197 = Cast $f42_u199
+    $f42_m200 = CmpEq $f42_t197 122
+    $f42_m201 = MaskNot $f42_m200
+    If $f42_m201
+      $f42_z202 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# release(c)
+$f42_v203 = Call enzy_wire::release(%c)
+# check(meta(G_POOL) == 0)
+$f42_t204 = RegionLoad i64x1 1 40960
+$f42_m205 = CmpEq $f42_t204 0
+$f42_m206 = MaskNot $f42_m205
+If $f42_m206
+  $f42_z207 = Div 1 0
+End
+# check(meta(c + F_DECB) == 0)
+$f42_t209 = Add %c 253
+$f42_t208 = RegionLoad i64x1 1 $f42_t209
+$f42_m210 = CmpEq $f42_t208 0
+$f42_m211 = MaskNot $f42_m210
+If $f42_m211
+  $f42_z212 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _test_pool_and_isolation()
+Func 43
+local %s = 0
+local %c = 1
+local %off = 2
+local %mark = 3
+local %i = 4
+local %c126 = 5
+local %out503 = 6
+local %c127 = 7
+local %ok_s = 8
+local %out_h = 9
+local %bh = 10
+local %c0 = 11
+local %out_r = 12
+local %br = 13
+
+# for s in range(NLARGE):
+%s = 0
+Block
+  Loop proof=1
+    $f43_m1 = CmpLt %s 126
+    $f43_m2 = MaskNot $f43_m1
+    BrIf $f43_m2 1
+    # c = _feed_small(s, PAIR(R_TENANT))
+    %c = Call 39(%s, 429496729671)  # _feed_small
+    # setmeta(c + 7, 1000 + s)
+    $f43_t3 = Add %c 7
+    $f43_t4 = Add 1000 %s
+    RegionStore i64x1 1 $f43_t3 $f43_t4
+    # begin(c, 200, 2)
+    $f43_v5 = Call enzy_wire::begin(%c, 200, 2)
+    # off = tx_reserve(c, 5000)
+    %off = Call enzy_wire::tx_reserve(%c, 5000)
+    # check(off == LARGE_AT + s * SLOT_SIZE + XHDR_AT + HEAD_ZONE)
+    $f43_t9 = Mul %s 1589248
+    $f43_t8 = Add 3145728 $f43_t9
+    $f43_t7 = Add $f43_t8 540672
+    $f43_t6 = Add $f43_t7 4096
+    $f43_m10 = CmpEq %off $f43_t6
+    $f43_m11 = MaskNot $f43_m10
+    If $f43_m11
+      $f43_z12 = Div 1 0
+    End
+    # check(meta(c + F_CELL) == s + 1)
+    $f43_t14 = Add %c 251
+    $f43_t13 = RegionLoad i64x1 1 $f43_t14
+    $f43_t15 = Add %s 1
+    $f43_m16 = CmpEq $f43_t13 $f43_t15
+    $f43_m17 = MaskNot $f43_m16
+    If $f43_m17
+      $f43_z18 = Div 1 0
+    End
+    # check(meta(G_POOL + s) == 1)
+    $f43_t20 = Add 40960 %s
+    $f43_t19 = RegionLoad i64x1 1 $f43_t20
+    $f43_m21 = CmpEq $f43_t19 1
+    $f43_m22 = MaskNot $f43_m21
+    If $f43_m22
+      $f43_z23 = Div 1 0
+    End
+    # mark = 65 + (s % 26)
+    $f43_t24 = Rem %s 26
+    %mark = Add 65 $f43_t24
+    # for i in range(5000):
+    %i = 0
+    Block
+      Loop proof=1
+        $f43_m25 = CmpLt %i 5000
+        $f43_m26 = MaskNot $f43_m25
+        BrIf $f43_m26 1
+        # setbyte(off + i, mark)
+        $f43_t27 = Add %off %i
+        $f43_b28 = Cast u8x1 %mark
+        RegionStore u8x1 0 $f43_t27 $f43_b28
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    %s = Add %s 1
+    Br 0
+  End
+End
+# c126 = _feed_small(126, PAIR(R_SMALL))
+%c126 = Call 39(126, 35)  # _feed_small
+# begin(c126, 200, 2)
+$f43_v29 = Call enzy_wire::begin(%c126, 200, 2)
+# check(tx_reserve(c126, 5000) == -1)
+$f43_t30 = Call enzy_wire::tx_reserve(%c126, 5000)
+$f43_m31 = CmpEq $f43_t30 -1
+$f43_m32 = MaskNot $f43_m31
+If $f43_m32
+  $f43_z33 = Div 1 0
+End
+# out503 = finish(c126)
+%out503 = Call enzy_wire::finish(%c126)
+# check(_contains(out503, PAIR(W_503_HEAD)) == 1)
+$f43_t34 = Call 37(%out503, 1614907703330)  # _contains
+$f43_m35 = CmpEq $f43_t34 1
+$f43_m36 = MaskNot $f43_m35
+If $f43_m36
+  $f43_z37 = Div 1 0
+End
+# check(_contains(out503, PAIR(W_RETRY1)) == 1)
+$f43_t38 = Call 37(%out503, 1760936591376)  # _contains
+$f43_m39 = CmpEq $f43_t38 1
+$f43_m40 = MaskNot $f43_m39
+If $f43_m40
+  $f43_z41 = Div 1 0
+End
+# release(c126)
+$f43_v42 = Call enzy_wire::release(%c126)
+# c127 = _feed_small(127, PAIR(R_HEALTH))
+%c127 = Call 39(127, 150323855393)  # _feed_small
+# begin(c127, 200, 2)
+$f43_v43 = Call enzy_wire::begin(%c127, 200, 2)
+# ok_s = _lit(LIT, PAIR(W_OK))
+%ok_s = Call 30(600000, 1455993913346)  # _lit
+# check(w_raw(c127, ok_s) == 0)
+$f43_t44 = Call enzy_wire::w_raw(%c127, %ok_s)
+$f43_m45 = CmpEq $f43_t44 0
+$f43_m46 = MaskNot $f43_m45
+If $f43_m46
+  $f43_z47 = Div 1 0
+End
+# check(meta(c127 + F_CELL) == 0)
+$f43_t49 = Add %c127 251
+$f43_t48 = RegionLoad i64x1 1 $f43_t49
+$f43_m50 = CmpEq $f43_t48 0
+$f43_m51 = MaskNot $f43_m50
+If $f43_m51
+  $f43_z52 = Div 1 0
+End
+# out_h = finish(c127)
+%out_h = Call enzy_wire::finish(%c127)
+# bh = _body_off(out_h)
+%bh = Call 38(%out_h)  # _body_off
+# _same((bh << 32) | 2, PAIR(W_OK))
+$f43_t55 = Shl %bh 32
+$f43_t54 = BitOr $f43_t55 2
+$f43_v53 = Call 31($f43_t54, 1455993913346)  # _same
+# release(c127)
+$f43_v56 = Call enzy_wire::release(%c127)
+# c0 = _slot_ctx(0)
+%c0 = Call 34(0)  # _slot_ctx
+# release(c0)
+$f43_v57 = Call enzy_wire::release(%c0)
+# check(meta(G_POOL) == 0)
+$f43_t58 = RegionLoad i64x1 1 40960
+$f43_m59 = CmpEq $f43_t58 0
+$f43_m60 = MaskNot $f43_m59
+If $f43_m60
+  $f43_z61 = Div 1 0
+End
+# check(meta(c0 + F_CELL) == 0)
+$f43_t63 = Add %c0 251
+$f43_t62 = RegionLoad i64x1 1 $f43_t63
+$f43_m64 = CmpEq $f43_t62 0
+$f43_m65 = MaskNot $f43_m64
+If $f43_m65
+  $f43_z66 = Div 1 0
+End
+# c126 = _feed_small(126, PAIR(R_CLEAN))
+%c126 = Call 39(126, 292057776160)  # _feed_small
+# begin(c126, 200, 2)
+$f43_v67 = Call enzy_wire::begin(%c126, 200, 2)
+# off = tx_reserve(c126, 5000)
+%off = Call enzy_wire::tx_reserve(%c126, 5000)
+# check(off == LARGE_AT + XHDR_AT + HEAD_ZONE)
+$f43_m68 = CmpEq %off 3690496
+$f43_m69 = MaskNot $f43_m68
+If $f43_m69
+  $f43_z70 = Div 1 0
+End
+# check(meta(c126 + F_CELL) == 1)
+$f43_t72 = Add %c126 251
+$f43_t71 = RegionLoad i64x1 1 $f43_t72
+$f43_m73 = CmpEq $f43_t71 1
+$f43_m74 = MaskNot $f43_m73
+If $f43_m74
+  $f43_z75 = Div 1 0
+End
+# check(meta(G_POOL) == 1)
+$f43_t76 = RegionLoad i64x1 1 40960
+$f43_m77 = CmpEq $f43_t76 1
+$f43_m78 = MaskNot $f43_m77
+If $f43_m78
+  $f43_z79 = Div 1 0
+End
+# for i in range(5000):
+%i = 0
+Block
+  Loop proof=1
+    $f43_m80 = CmpLt %i 5000
+    $f43_m81 = MaskNot $f43_m80
+    BrIf $f43_m81 1
+    # setbyte(off + i, 81)
+    $f43_t82 = Add %off %i
+    $f43_b83 = Cast u8x1 81
+    RegionStore u8x1 0 $f43_t82 $f43_b83
+    %i = Add %i 1
+    Br 0
+  End
+End
+# out_r = finish(c126)
+%out_r = Call enzy_wire::finish(%c126)
+# br = _body_off(out_r)
+%br = Call 38(%out_r)  # _body_off
+# check((out_r >> 32) + (out_r & 4294967295) - br == 5000)
+$f43_t86 = ShrU %out_r 32
+$f43_t87 = BitAnd %out_r 4294967295
+$f43_t85 = Add $f43_t86 $f43_t87
+$f43_t84 = Sub $f43_t85 %br
+$f43_m88 = CmpEq $f43_t84 5000
+$f43_m89 = MaskNot $f43_m88
+If $f43_m89
+  $f43_z90 = Div 1 0
+End
+# for i in range(5000):
+%i = 0
+Block
+  Loop proof=1
+    $f43_m91 = CmpLt %i 5000
+    $f43_m92 = MaskNot $f43_m91
+    BrIf $f43_m92 1
+    # check(byte(br + i) == 81)
+    $f43_t94 = Add %br %i
+    $f43_u95 = RegionLoad u8x1 0 $f43_t94
+    $f43_t93 = Cast $f43_u95
+    $f43_m96 = CmpEq $f43_t93 81
+    $f43_m97 = MaskNot $f43_m96
+    If $f43_m97
+      $f43_z98 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# c0 = _feed_small(0, PAIR(R_CLEAN))
+%c0 = Call 39(0, 292057776160)  # _feed_small
+# check(meta(c0 + 7) == 0)
+$f43_t100 = Add %c0 7
+$f43_t99 = RegionLoad i64x1 1 $f43_t100
+$f43_m101 = CmpEq $f43_t99 0
+$f43_m102 = MaskNot $f43_m101
+If $f43_m102
+  $f43_z103 = Div 1 0
+End
+# check(header(c0, _lit(LIT, PAIR(H_TENANT))) == -1)
+$f43_t105 = Call 30(600000, 1413044240392)  # _lit
+$f43_t104 = Call enzy_wire::header(%c0, $f43_t105)
+$f43_m106 = CmpEq $f43_t104 -1
+$f43_m107 = MaskNot $f43_m106
+If $f43_m107
+  $f43_z108 = Div 1 0
+End
+# check(query(c0, _lit(LIT + 64, PAIR(Q_ID))) == -1)
+$f43_t110 = Call 30(600064, 1447403978754)  # _lit
+$f43_t109 = Call enzy_wire::query(%c0, $f43_t110)
+$f43_m111 = CmpEq $f43_t109 -1
+$f43_m112 = MaskNot $f43_m111
+If $f43_m112
+  $f43_z113 = Div 1 0
+End
+# check(known(c0, 3) == -1)
+$f43_t114 = Call enzy_wire::known(%c0, 3)
+$f43_m115 = CmpEq $f43_t114 -1
+$f43_m116 = MaskNot $f43_m115
+If $f43_m116
+  $f43_z117 = Div 1 0
+End
+# release(c0)
+$f43_v118 = Call enzy_wire::release(%c0)
+# for s in range(1, NLARGE):
+%s = 1
+Block
+  Loop proof=1
+    $f43_m119 = CmpLt %s 126
+    $f43_m120 = MaskNot $f43_m119
+    BrIf $f43_m120 1
+    # release(_slot_ctx(s))
+    $f43_t122 = Call 34(%s)  # _slot_ctx
+    $f43_v121 = Call enzy_wire::release($f43_t122)
+    %s = Add %s 1
+    Br 0
+  End
+End
+# release(c126)
+$f43_v123 = Call enzy_wire::release(%c126)
+# for s in range(NLARGE):
+%s = 0
+Block
+  Loop proof=1
+    $f43_m124 = CmpLt %s 126
+    $f43_m125 = MaskNot $f43_m124
+    BrIf $f43_m125 1
+    # check(meta(G_POOL + s) == 0)
+    $f43_t127 = Add 40960 %s
+    $f43_t126 = RegionLoad i64x1 1 $f43_t127
+    $f43_m128 = CmpEq $f43_t126 0
+    $f43_m129 = MaskNot $f43_m128
+    If $f43_m129
+      $f43_z130 = Div 1 0
+    End
+    %s = Add %s 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# main()
+Func test::main
+
+# init()
+$f44_v1 = Call enzy_wire::init()
+# _test_fast_slot()
+$f44_v2 = Call 40()  # _test_fast_slot
+# _test_tx_upgrade()
+$f44_v3 = Call 41()  # _test_tx_upgrade
+# _test_rx_and_dec_upgrade()
+$f44_v4 = Call 42()  # _test_rx_and_dec_upgrade
+# _test_pool_and_isolation()
+$f44_v5 = Call 43()  # _test_pool_and_isolation
+# return 0
+Return 0
+End 0

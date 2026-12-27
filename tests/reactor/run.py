@@ -919,6 +919,83 @@ def test_drain_when_the_client_sent_more():
         check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
 
 
+# 15
+def test_tiered_slab_lifecycle_and_isolation():
+    """Fast slot -> large cell upgrade -> pool release -> reuse isolation across connections."""
+    with Server() as srv:
+        # 1. Single keep-alive connection: small -> large RX+TX -> small -> /big -> small.
+        c = srv.client()
+        expect(c.request("GET", "/plain"), 200, b'{"ok":true}')
+        big_body = bytes((i * 37 + 11) % 251 for i in range(400000))
+        expect(c.request("POST", "/echo", body=big_body), 200, big_body)
+        expect(c.request("GET", "/plain"), 200, b'{"ok":true}')
+        expect(c.request("GET", "/big"), 200, BIG)
+        expect(c.request("GET", "/num/42"), 200, b'{"n":42}')
+
+        # 2. Large Expect: 100-continue (> 6144 bytes triggers RX upgrade before body).
+        payload = bytes((i * 17 + 3) % 251 for i in range(20000))
+        head = request_bytes(
+            "POST",
+            "/echo",
+            [("Expect", "100-continue"), ("Content-Length", str(len(payload)))],
+            length=False,
+        )
+        c.send(head)
+        expect(c.response(), 100)
+        c.send(payload)
+        expect(c.response(), 200, payload)
+
+        # 3. Long query string (> 2048 bytes decoded, total request <= 6144 bytes).
+        long_q = "/plain?pad=" + ("q" * 2600)
+        expect(c.request("GET", long_q), 200, b'{"ok":true}')
+
+        # 4. Pipelined transition across fast and large tiers on one connection.
+        p_cl = bytes((i * 13 + 5) % 251 for i in range(18000))
+        p_ch = bytes((i * 29 + 9) % 251 for i in range(18000))
+        ch_head = request_bytes("POST", "/echo", [("Transfer-Encoding", "chunked")], length=False)
+        pipe = (
+            request_bytes("GET", "/plain")
+            + request_bytes("POST", "/echo", body=p_cl)
+            + ch_head
+            + chunked(p_ch, 1500, 4000)
+            + request_bytes("GET", "/num/7")
+            + request_bytes("GET", "/big")
+            + request_bytes("GET", "/plain")
+        )
+        c.send(pipe)
+        expect(c.response(), 200, b'{"ok":true}')
+        expect(c.response(), 200, p_cl)
+        expect(c.response(), 200, p_ch)
+        expect(c.response(), 200, b'{"n":7}')
+        expect(c.response(), 200, BIG)
+        expect(c.response(), 200, b'{"ok":true}')
+        c.close()
+
+        # 5. Cross-connection / cross-tenant reuse isolation across 64 concurrent slots + large cells.
+        wave1 = [srv.client() for _ in range(64)]
+        bodies1 = [bytes([(i + 1) & 255]) * 12000 for i in range(64)]
+        for i, cli in enumerate(wave1):
+            cli.send(request_bytes("POST", "/echo", [("X-Tenant", "t1-%d" % i)], body=bodies1[i]))
+        for i, cli in enumerate(wave1):
+            expect(cli.response(), 200, bodies1[i])
+            cli.close()
+
+        # Re-open 64 new connections that reuse the freed fast slots and large cells.
+        wave2 = [srv.client() for _ in range(64)]
+        bodies2 = [bytes([(200 - i) & 255]) * (9000 + (i % 7) * 512) for i in range(64)]
+        for i, cli in enumerate(wave2):
+            if i % 2 == 0:
+                cli.send(request_bytes("GET", "/num/%d" % (500 + i)))
+            else:
+                cli.send(request_bytes("POST", "/echo", body=bodies2[i]))
+        for i, cli in enumerate(wave2):
+            if i % 2 == 0:
+                expect(cli.response(), 200, b'{"n":%d}' % (500 + i))
+            else:
+                expect(cli.response(), 200, bodies2[i])
+            cli.close()
+
+
 def main():
     global BINARY
     parser = argparse.ArgumentParser()
