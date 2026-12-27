@@ -88,9 +88,9 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Trạng thái v0.1.0 & Tài liệu
+## Trạng thái v0.1.1 & Tài liệu
 
-Enzy `v0.1.0` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `enzy_auth`, `enzy_reactor`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm xuất OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB ở v0.1 chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
+Enzy `v0.1.1` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `enzy_auth`, `enzy_reactor`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm xuất OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB ở v0.1 chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
 
 - [Giao diện Runtime (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [Tài liệu dòng lệnh CLI (`docs/CLI.md`)](./docs/CLI.md)

@@ -88,9 +88,9 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Status (v0.1.0) & Documentation
+## Status (v0.1.1) & Documentation
 
-Enzy `v0.1.0` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `enzy_reactor`), the unified `enzy <gen|build|sql>` CLI with OpenAPI 3.1.0 / Scalar output, and offline typed SQL for SQLite and PostgreSQL. Database calls in v0.1 are synchronous — see `docs/SQL.md` for timeout and reactor deadline guidance.
+Enzy `v0.1.1` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `enzy_reactor`), the unified `enzy <gen|build|sql>` CLI with OpenAPI 3.1.0 / Scalar output, and offline typed SQL for SQLite and PostgreSQL. Database calls in v0.1 are synchronous — see `docs/SQL.md` for timeout and reactor deadline guidance.
 
 - [Runtime Interface (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [CLI Reference (`docs/CLI.md`)](./docs/CLI.md)
