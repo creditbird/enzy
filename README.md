@@ -88,6 +88,18 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
+## Benchmarks (v0.1.0, 5-Way Single-Core)
+
+Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `33.09M` requests, `0` errors; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+
+| Target | Artifact Size | Cold Start | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
+|---|---:|---:|---:|---:|---:|
+| **Enzy v0.1.0 (pure Rul)** | **136.3 KiB** | **2.63 ms** | **117,116 rps** (`p99 1.04 ms`) | **66,333 rps** (`p99 1.54 ms`) | **44,608 rps** (`p99 2.26 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 16.75 ms | 156,422 rps (`p99 0.74 ms`) | 103,373 rps (`p99 0.96 ms`) | 64,455 rps (`p99 1.37 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 4.39 ms | 111,970 rps (`p99 0.98 ms`) | 75,861 rps (`p99 1.27 ms`) | 45,907 rps (`p99 2.04 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 167.92 ms | 98,322 rps (`p99 1.15 ms`) | 56,456 rps (`p99 1.77 ms`) | 31,237 rps (`p99 3.34 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 16.58 ms | 63,259 rps (`p99 2.29 ms`) | 33,193 rps (`p99 2.96 ms`) | 20,056 rps (`p99 5.40 ms`) |
+
 ## Status (v0.1.1) & Documentation
 
 Enzy `v0.1.1` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `enzy_reactor`), the unified `enzy <gen|build|sql>` CLI with OpenAPI 3.1.0 / Scalar output, and offline typed SQL for SQLite and PostgreSQL. Database calls in v0.1 are synchronous — see `docs/SQL.md` for timeout and reactor deadline guidance.
@@ -95,6 +107,7 @@ Enzy `v0.1.1` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `e
 - [Runtime Interface (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [CLI Reference (`docs/CLI.md`)](./docs/CLI.md)
 - [Typed SQL Reference (`docs/SQL.md`)](./docs/SQL.md)
+- [5-Way Benchmarks (`docs/BENCHMARKS.md`)](./docs/BENCHMARKS.md) & [Harness (`benchmarks/`)](./benchmarks/)
 - [Sample HTTP Application (`examples/orders/`)](./examples/orders/)
 - [Sample SQL Schema & Queries (`examples/sql/`)](./examples/sql/)
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)

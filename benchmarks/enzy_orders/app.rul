@@ -1,0 +1,595 @@
+# Enzy v0.1.0 HTTP benchmark application (pure Rul, zero Rust).
+# Endpoints:
+#   GET  /health          (public baseline, no DB)
+#   GET  /v1/orders/:id   (api_key + orders.read + SQLite SELECT via enzy sql)
+#   POST /v1/orders       (api_key + orders.write + @body schema + SQLite INSERT)
+cap STDIO|FFI|DIVERGE
+
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.auth 2
+import region json.src 3
+import region json.tape 4
+import region json.out 5
+import region sqlitx.handles 6
+import region sqlitx.sql 7
+import region sqlitx.buf 8
+import region sqlitx.null 9
+import region dbrt.st 10
+
+import func enzy_wire::begin 0
+import func enzy_wire::w_raw 1
+import func enzy_wire::w_str 2
+import func enzy_wire::w_i64 3
+import func enzy_wire::segment 4
+import func enzy_auth::add_scope 5
+import func enzy_auth::add_key 6
+import func enzy_schema::get_CreateOrder_customer 7
+import func enzy_schema::get_CreateOrder_sku 8
+import func enzy_schema::get_CreateOrder_quantity 9
+import func enzy_schema::get_CreateOrder_total_cents 10
+import func sqlitx::init 11
+import func sqlitx::open 12
+import func sqlitx::wal_enable 13
+import func sqlitx::busy_timeout 14
+import func dbrt::init 15
+import func db::GetOrder 16
+import func db::GetOrder_get_id 17
+import func db::GetOrder_get_customer_len 18
+import func db::GetOrder_get_customer_copy 19
+import func db::GetOrder_get_sku_len 20
+import func db::GetOrder_get_sku_copy 21
+import func db::GetOrder_get_quantity 22
+import func db::GetOrder_get_total_cents 23
+import func db::GetOrder_get_status_len 24
+import func db::GetOrder_get_status_copy 25
+import func db::CreateOrder 26
+import func db::CreateOrder_get_id 27
+
+export func orders::boot 32
+export func orders::health 33
+export func orders::get 34
+export func orders::create 35
+
+# Proof 1 bounds every loop in the module.
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+
+proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=4 lo=0 hi=4194304 witness=i64:plain
+proof auto rule=region_decl target=5 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=6 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=7 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=8 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=9 lo=0 hi=16 witness=u8:plain
+proof auto rule=region_decl target=10 lo=0 hi=8388608 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=7 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=8 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=10 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=11 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=12 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=13 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=14 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=15 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=16 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=17 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=18 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=19 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=20 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=21 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=22 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=23 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=24 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=25 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=26 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=28 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=29 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=30 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=33 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=35 lo=1 hi=i64 witness=i64
+
+func_region_effect func=0 slots=0,1 pre=owned post=owned
+func_region_effect func=1 slots=0,1 pre=owned post=owned
+func_region_effect func=2 slots=0,1 pre=owned post=owned
+func_region_effect func=3 slots=0,1 pre=owned post=owned
+func_region_effect func=4 slots=0,1 pre=owned post=owned
+func_region_effect func=5 slots=0,2 pre=owned post=owned
+func_region_effect func=6 slots=0,2 pre=owned post=owned
+func_region_effect func=7 slots=3,4,5 pre=owned post=owned
+func_region_effect func=8 slots=3,4,5 pre=owned post=owned
+func_region_effect func=9 slots=3,4,5 pre=owned post=owned
+func_region_effect func=10 slots=3,4,5 pre=owned post=owned
+func_region_effect func=11 slots=6,7,8,9 pre=owned post=owned
+func_region_effect func=12 slots=6,7,9 pre=owned post=owned
+func_region_effect func=13 slots=6,7,9 pre=owned post=owned
+func_region_effect func=14 slots=6 pre=owned post=owned
+func_region_effect func=15 slots=6,7,8,9,10 pre=owned post=owned
+func_region_effect func=16 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=17 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=18 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=19 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=20 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=21 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=22 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=23 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=24 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=25 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=26 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=27 slots=0,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=28 slots=0 pre=owned post=owned
+proof auto rule=func_region_effect func=29 slot=none pre=owned post=owned
+func_region_effect func=30 slots=0 pre=owned post=owned
+func_region_effect func=31 slots=0,5 pre=owned post=owned
+func_region_effect func=32 slots=0,2,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=33 slots=0,1 pre=owned post=owned
+func_region_effect func=34 slots=0,1,6,7,8,9,10 pre=owned post=owned
+func_region_effect func=35 slots=0,1,3,4,5,6,7,8,9,10 pre=owned post=owned
+
+# @schema CreateOrder {
+#   customer: string "Customer name"
+#   sku: string "Product SKU"
+#   quantity: integer "Item quantity"
+#   total_cents: integer "Total amount in cents"
+# }
+
+data seg 0 {
+  K_API_KEY = "bench-api-key-orders-rw-0123456789"
+  K_TENANT = "bench-tenant"
+  K_OREAD = "orders.read"
+  K_OWRITE = "orders.write"
+  K_DEF_DB = "bench_orders.db"
+  K_OK = "{\"ok\":true}"
+  K_ID = "{\"id\":"
+  K_CUST = ",\"customer\":"
+  K_SKU = ",\"sku\":"
+  K_QTY = ",\"quantity\":"
+  K_TOTAL = ",\"total_cents\":"
+  K_STATUS = ",\"status\":"
+  K_ST_CR = ",\"status\":\"created\"}"
+  K_END = "}"
+}
+
+# Copies data seg 0 into enzy.buf[0..total_len].
+Func 28
+local %i = 0
+local %end = 1
+$o = ConstI64 K_END.off
+$l = ConstI64 K_END.len
+%end = Add $o $l
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i %end
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $b = ConstDataLoad u8x1 0 %i
+    RegionStore u8x1 0 %i $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# Packs (off, len) into an enzy.buf span.
+Func 29
+local %off = 0
+local %len = 1
+$hi = Shl %off 32
+$sp = BitOr $hi %len
+Return $sp
+End 0
+
+# Parses a positive base-10 i64 from an enzy.buf span. Returns -1 on error.
+Func 30
+local %sp = 0
+local %off = 1
+local %len = 2
+local %i = 3
+local %acc = 4
+%off = ShrU %sp 32
+%len = BitAnd %sp 4294967295
+$pos_len = CmpGt %len 0
+$empty = MaskNot $pos_len
+$too_long = CmpGt %len 18
+$bad_len = MaskOr $empty $too_long
+If $bad_len
+  Return -1
+End
+%i = 0
+%acc = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i %len
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $pos = Add %off %i
+    $ch = RegionLoad u8x1 0 $pos
+    $cw = Cast $ch
+    $lo = CmpLt $cw 48
+    $hi = CmpGt $cw 57
+    $not_dig = MaskOr $lo $hi
+    If $not_dig
+      Return -1
+    End
+    $d = Sub $cw 48
+    $t10 = Mul %acc 10
+    %acc = Add $t10 $d
+    %i = Add %i 1
+    Br 0
+  End
+End
+$pos_acc = CmpGt %acc 0
+$nonpos = MaskNot $pos_acc
+If $nonpos
+  Return -1
+End
+Return %acc
+End 0
+
+# Copies a span from json.out into enzy.buf[dst_off..] and returns the enzy.buf span.
+# Returns -1 if empty or longer than 4096 bytes.
+Func 31
+local %jsp = 0
+local %dst = 1
+local %src = 2
+local %len = 3
+local %i = 4
+%src = ShrU %jsp 32
+%len = BitAnd %jsp 4294967295
+$pos_len = CmpGt %len 0
+$too_small = MaskNot $pos_len
+$too_big = CmpGt %len 4096
+$bad = MaskOr $too_small $too_big
+If $bad
+  Return -1
+End
+%i = 0
+Block
+  Loop proof=1
+    $more = CmpLt %i %len
+    $stop = MaskNot $more
+    BrIf $stop 1
+    $spos = Add %src %i
+    $b = RegionLoad u8x1 5 $spos
+    $dpos = Add %dst %i
+    RegionStore u8x1 0 $dpos $b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$res = Call 29(%dst, %len)
+Return $res
+End 0
+
+# @init
+Func orders::boot
+local %tenant = 0
+local %read = 1
+local %write = 2
+local %plen = 3
+local %i = 4
+$c = Call 28()
+
+# Register scopes and static API key in enzy_auth.
+$o_r = ConstI64 K_OREAD.off
+$l_r = ConstI64 K_OREAD.len
+$sr = Call 29($o_r, $l_r)
+$br = Call enzy_auth::add_scope($sr)
+%read = Shl 1 $br
+
+$o_w = ConstI64 K_OWRITE.off
+$l_w = ConstI64 K_OWRITE.len
+$sw = Call 29($o_w, $l_w)
+$bw = Call enzy_auth::add_scope($sw)
+%write = Shl 1 $bw
+
+$o_t = ConstI64 K_TENANT.off
+$l_t = ConstI64 K_TENANT.len
+%tenant = Call 29($o_t, $l_t)
+
+$all = BitOr %read %write
+$o_k = ConstI64 K_API_KEY.off
+$l_k = ConstI64 K_API_KEY.len
+$sk = Call 29($o_k, $l_k)
+$ak = Call enzy_auth::add_key($sk, %tenant, $all)
+$ak_bad = CmpLt $ak 0
+If $ak_bad
+  Return -1
+End
+
+# Initialize SQLite runtime and open DB path from argv[0] (default bench_orders.db).
+$si = Call sqlitx::init()
+$di = Call dbrt::init(262144)
+$di_bad = CmpLt $di 0
+If $di_bad
+  Return -1
+End
+
+%plen = 0
+$argc = SysArgc i64x1 a=0 b=0
+$has_arg = CmpGt $argc 0
+If $has_arg
+  $z = ConstI64 0
+  $max = ConstI64 4000
+  $n = SysArgv $z 7 $z $max
+  %plen = $n
+End
+
+$has_path = CmpGt %plen 0
+$no_path = MaskNot $has_path
+If $no_path
+  $o_db = ConstI64 K_DEF_DB.off
+  $l_db = ConstI64 K_DEF_DB.len
+  %i = 0
+  Block
+    Loop proof=1
+      $more = CmpLt %i $l_db
+      $stop = MaskNot $more
+      BrIf $stop 1
+      $pos = Add $o_db %i
+      $b = RegionLoad u8x1 0 $pos
+      RegionStore u8x1 7 %i $b
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %plen = $l_db
+End
+
+$orc = Call sqlitx::open(%plen)
+$ook = CmpEq $orc 0
+$obad = MaskNot $ook
+If $obad
+  Return -1
+End
+$wrc = Call sqlitx::wal_enable()
+$wok = CmpEq $wrc 0
+$wbad = MaskNot $wok
+If $wbad
+  Return -1
+End
+$brc = Call sqlitx::busy_timeout(5000)
+$bok = CmpEq $brc 0
+$bbad = MaskNot $bok
+If $bbad
+  Return -1
+End
+Return 0
+End 0
+
+# @route GET /health
+# @auth scheme="none"
+Func orders::health
+local %ctx = 0
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+$o = ConstI64 K_OK.off
+$l = ConstI64 K_OK.len
+$sp = Call 29($o, $l)
+$w = Call enzy_wire::w_raw(%ctx, $sp)
+Return 0
+End 0
+
+# @route GET /v1/orders/:id
+# @auth scheme="api_key" scope="orders.read"
+Func orders::get
+local %ctx = 0
+local %id = 1
+local %oid = 2
+local %qty = 3
+local %tot = 4
+local %cust_sp = 5
+local %sku_sp = 6
+local %st_sp = 7
+
+$seg = Call enzy_wire::segment(%ctx, 2)
+$seg_bad = CmpLt $seg 0
+If $seg_bad
+  Return 400
+End
+%id = Call 30($seg)
+$id_ok = CmpGt %id 0
+$id_bad = MaskNot $id_ok
+If $id_bad
+  Return 400
+End
+
+$rc = Call db::GetOrder(%id)
+$not_found = CmpEq $rc 0
+If $not_found
+  Return 404
+End
+$db_err = CmpLt $rc 0
+If $db_err
+  Return 500
+End
+
+%oid = Call db::GetOrder_get_id()
+%qty = Call db::GetOrder_get_quantity()
+%tot = Call db::GetOrder_get_total_cents()
+
+$clen = Call db::GetOrder_get_customer_len()
+$c_neg = CmpLt $clen 0
+$c_big = CmpGt $clen 4096
+$c_bad = MaskOr $c_neg $c_big
+If $c_bad
+  Return 500
+End
+$cc = Call db::GetOrder_get_customer_copy(8192)
+$cc_bad = CmpLt $cc 0
+If $cc_bad
+  Return 500
+End
+%cust_sp = Call 29(8192, $clen)
+
+$slen = Call db::GetOrder_get_sku_len()
+$s_neg = CmpLt $slen 0
+$s_big = CmpGt $slen 4096
+$s_bad = MaskOr $s_neg $s_big
+If $s_bad
+  Return 500
+End
+$sc = Call db::GetOrder_get_sku_copy(16384)
+$sc_bad = CmpLt $sc 0
+If $sc_bad
+  Return 500
+End
+%sku_sp = Call 29(16384, $slen)
+
+$stlen = Call db::GetOrder_get_status_len()
+$st_neg = CmpLt $stlen 0
+$st_big = CmpGt $stlen 4096
+$st_bad = MaskOr $st_neg $st_big
+If $st_bad
+  Return 500
+End
+$stc = Call db::GetOrder_get_status_copy(24576)
+$stc_bad = CmpLt $stc 0
+If $stc_bad
+  Return 500
+End
+%st_sp = Call 29(24576, $stlen)
+
+$b = Call enzy_wire::begin(%ctx, 200, 1)
+
+$o1 = ConstI64 K_ID.off
+$l1 = ConstI64 K_ID.len
+$k1 = Call 29($o1, $l1)
+$w1 = Call enzy_wire::w_raw(%ctx, $k1)
+$w2 = Call enzy_wire::w_i64(%ctx, %oid)
+
+$o2 = ConstI64 K_CUST.off
+$l2 = ConstI64 K_CUST.len
+$k2 = Call 29($o2, $l2)
+$w3 = Call enzy_wire::w_raw(%ctx, $k2)
+$w4 = Call enzy_wire::w_str(%ctx, %cust_sp)
+
+$o3 = ConstI64 K_SKU.off
+$l3 = ConstI64 K_SKU.len
+$k3 = Call 29($o3, $l3)
+$w5 = Call enzy_wire::w_raw(%ctx, $k3)
+$w6 = Call enzy_wire::w_str(%ctx, %sku_sp)
+
+$o4 = ConstI64 K_QTY.off
+$l4 = ConstI64 K_QTY.len
+$k4 = Call 29($o4, $l4)
+$w7 = Call enzy_wire::w_raw(%ctx, $k4)
+$w8 = Call enzy_wire::w_i64(%ctx, %qty)
+
+$o5 = ConstI64 K_TOTAL.off
+$l5 = ConstI64 K_TOTAL.len
+$k5 = Call 29($o5, $l5)
+$w9 = Call enzy_wire::w_raw(%ctx, $k5)
+$w10 = Call enzy_wire::w_i64(%ctx, %tot)
+
+$o6 = ConstI64 K_STATUS.off
+$l6 = ConstI64 K_STATUS.len
+$k6 = Call 29($o6, $l6)
+$w11 = Call enzy_wire::w_raw(%ctx, $k6)
+$w12 = Call enzy_wire::w_str(%ctx, %st_sp)
+
+$o7 = ConstI64 K_END.off
+$l7 = ConstI64 K_END.len
+$k7 = Call 29($o7, $l7)
+$w13 = Call enzy_wire::w_raw(%ctx, $k7)
+Return 0
+End 0
+
+# @route POST /v1/orders
+# @auth scheme="api_key" scope="orders.write"
+# @body CreateOrder
+Func orders::create
+local %ctx = 0
+local %cust_sp = 1
+local %sku_sp = 2
+local %qty = 3
+local %tot = 4
+local %new_id = 5
+
+$jc = Call enzy_schema::get_CreateOrder_customer(0)
+%cust_sp = Call 31($jc, 8192)
+$c_bad = CmpLt %cust_sp 0
+If $c_bad
+  Return 422
+End
+
+$js = Call enzy_schema::get_CreateOrder_sku(0)
+%sku_sp = Call 31($js, 16384)
+$s_bad = CmpLt %sku_sp 0
+If $s_bad
+  Return 422
+End
+
+%qty = Call enzy_schema::get_CreateOrder_quantity(0)
+%tot = Call enzy_schema::get_CreateOrder_total_cents(0)
+$q_ok = CmpGt %qty 0
+$q_bad = MaskNot $q_ok
+$t_bad = CmpLt %tot 0
+$v_bad = MaskOr $q_bad $t_bad
+If $v_bad
+  Return 422
+End
+
+$rc = Call db::CreateOrder(%cust_sp, %sku_sp, %qty, %tot)
+$ins_ok = CmpEq $rc 1
+$ins_bad = MaskNot $ins_ok
+If $ins_bad
+  Return 500
+End
+%new_id = Call db::CreateOrder_get_id()
+
+$b = Call enzy_wire::begin(%ctx, 201, 1)
+
+$o1 = ConstI64 K_ID.off
+$l1 = ConstI64 K_ID.len
+$k1 = Call 29($o1, $l1)
+$w1 = Call enzy_wire::w_raw(%ctx, $k1)
+$w2 = Call enzy_wire::w_i64(%ctx, %new_id)
+
+$o2 = ConstI64 K_CUST.off
+$l2 = ConstI64 K_CUST.len
+$k2 = Call 29($o2, $l2)
+$w3 = Call enzy_wire::w_raw(%ctx, $k2)
+$w4 = Call enzy_wire::w_str(%ctx, %cust_sp)
+
+$o3 = ConstI64 K_SKU.off
+$l3 = ConstI64 K_SKU.len
+$k3 = Call 29($o3, $l3)
+$w5 = Call enzy_wire::w_raw(%ctx, $k3)
+$w6 = Call enzy_wire::w_str(%ctx, %sku_sp)
+
+$o4 = ConstI64 K_QTY.off
+$l4 = ConstI64 K_QTY.len
+$k4 = Call 29($o4, $l4)
+$w7 = Call enzy_wire::w_raw(%ctx, $k4)
+$w8 = Call enzy_wire::w_i64(%ctx, %qty)
+
+$o5 = ConstI64 K_TOTAL.off
+$l5 = ConstI64 K_TOTAL.len
+$k5 = Call 29($o5, $l5)
+$w9 = Call enzy_wire::w_raw(%ctx, $k5)
+$w10 = Call enzy_wire::w_i64(%ctx, %tot)
+
+$o6 = ConstI64 K_ST_CR.off
+$l6 = ConstI64 K_ST_CR.len
+$k6 = Call 29($o6, $l6)
+$w11 = Call enzy_wire::w_raw(%ctx, $k6)
+Return 0
+End 0
