@@ -50,6 +50,8 @@ export func dbrt::bind_b 47
 export func dbrt::bind_f 48
 export func dbrt::bind_null 49
 export func dbrt::run 51
+export func dbrt::off 52
+import func sqlitx::column_bytes 53
 
 # Every loop is bounded by proof 1.
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
@@ -111,6 +113,8 @@ proof auto rule=func_sig target=48 lo=2 hi=i64,f64 witness=i64
 proof auto rule=func_sig target=49 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=50 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=51 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=52 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=53 lo=2 hi=i64,i64 witness=i64
 
 func_region_effect func=0 slots=0 pre=owned post=owned
 func_region_effect func=1 slots=0 pre=owned post=owned
@@ -164,6 +168,8 @@ func_region_effect func=48 slots=0,1,2,3,4 pre=owned post=owned
 func_region_effect func=49 slots=0,1,2,3,4 pre=owned post=owned
 func_region_effect func=50 slots=0,1,2,3,4 pre=owned post=owned
 func_region_effect func=51 slots=0,1,2,3,4 pre=owned post=owned
+func_region_effect func=52 slots=0,1,2,3,4 pre=owned post=owned
+func_region_effect func=53 slots=0 pre=owned post=owned
 
 # init(words)
 Func dbrt::init
@@ -769,33 +775,26 @@ End 0
 Func 31
 local %q = 0
 local %c = 1
-local %sc0 = 2
 
 $cell_t1 = RegionLen i64x1 4
 $cell_m2 = CmpEq $cell_t1 0
 If $cell_m2
   Return -1
 End
-%sc0 = 1
 $cell_t3 = RegionLoad i64x1 4 2
 $cell_m4 = CmpEq $cell_t3 %q
 $cell_m5 = MaskNot $cell_m4
-$cell_m6 = MaskNot $cell_m5
-If $cell_m6
-  $cell_t7 = RegionLoad i64x1 4 8
-  $cell_m8 = CmpEq $cell_t7 0
-  $cell_m9 = MaskNot $cell_m8
-  If $cell_m9
-    %sc0 = 0
-  End
+If $cell_m5
+  Return -1
 End
-$cell_m10 = CmpEq %sc0 1
-If $cell_m10
+$cell_t7 = RegionLoad i64x1 4 8
+$cell_m8 = CmpEq $cell_t7 0
+If $cell_m8
   Return -1
 End
 $cell_t13 = RegionLoad i64x1 4 4
 $cell_t12 = Add $cell_t13 2
-$cell_t14 = Mul %c 2
+$cell_t14 = Shl %c 1
 $cell_t11 = Add $cell_t12 $cell_t14
 Return $cell_t11
 End 0
@@ -881,38 +880,56 @@ local %q = 0
 local %c = 1
 local %i = 2
 local %k = 3
-local %sc0 = 4
+local %n = 4
+local %off = 5
+local %acc = 6
+local %b = 7
+local %end = 8
 
 %k = Call 31(%q, %c)
 $word_m1 = CmpLt %k 0
 If $word_m1
   Return 0
 End
-%sc0 = 1
 $word_m2 = CmpLt %i 0
-$word_m3 = MaskNot $word_m2
-If $word_m3
-  $word_t7 = Add %k 1
-  $word_t6 = RegionLoad i64x1 4 $word_t7
-  $word_t5 = Add $word_t6 7
-  $word_t4 = Div $word_t5 8
-  $word_m8 = CmpLt %i $word_t4
-  $word_m9 = MaskNot $word_m8
-  $word_m10 = MaskNot $word_m9
-  If $word_m10
-    %sc0 = 0
-  End
-End
-$word_m11 = CmpEq %sc0 1
-If $word_m11
+If $word_m2
   Return 0
 End
-$word_t15 = RegionLoad i64x1 4 4
-$word_t16 = RegionLoad i64x1 4 %k
-$word_t14 = Add $word_t15 $word_t16
-$word_t13 = Add $word_t14 %i
-$word_t12 = RegionLoad i64x1 4 $word_t13
-Return $word_t12
+$word_t7 = Add %k 1
+%n = RegionLoad i64x1 4 $word_t7
+$word_pos = Shl %i 3
+$word_ge = CmpLt $word_pos %n
+$word_oob = MaskNot $word_ge
+If $word_oob
+  Return 0
+End
+$word_tb = RegionLoad i64x1 4 9
+$word_rel = RegionLoad i64x1 4 %k
+$word_base = Add $word_tb $word_rel
+%off = Add $word_base $word_pos
+%end = Sub %n $word_pos
+$word_gt8 = CmpGt %end 8
+If $word_gt8
+  %end = 8
+End
+%acc = 0
+%b = 0
+Block
+  Loop proof=1
+    $word_ml = CmpLt %b %end
+    $word_mn = MaskNot $word_ml
+    BrIf $word_mn 1
+    $word_p = Add %off %b
+    $word_u = RegionLoad u8x1 2 $word_p
+    $word_v = Cast $word_u
+    $word_sh = Shl %b 3
+    $word_sv = Shl $word_v $word_sh
+    %acc = BitOr %acc $word_sv
+    %b = Add %b 1
+    Br 0
+  End
+End
+Return %acc
 End 0
 
 # dbcode()
@@ -959,62 +976,201 @@ RegionStore i64x1 4 %base %n
 Return 0
 End 0
 
-# text_room(base, c, length)
-#   Reserves zeroed words for a text cell; returns their index or -1.
+# save_text(base, c, slot)
+#   Copies a SQLite TEXT column directly into the sqlitx.buf byte arena using
+#   canonical Form C loops (no byte-by-byte packing into dbrt.st).
+#   Stores (rel_off_from_TEXT_BASE, byte_len) in the row cell. Returns 0 or -1.
 Func 39
 local %base = 0
 local %c = 1
-local %length = 2
-local %used = 3
-local %words = 4
-local %at = 5
-local %i = 6
-local %chunk0 = 7
+local %slot = 2
+local %tbase = 3
+local %ttop = 4
+local %nb = 5
+local %n = 6
+local %have = 7
+local %need = 8
+local %delta = 9
+local %j = 10
+local %lim = 11
+local %cell = 12
+local %rel = 13
 
-%used = RegionLoad i64x1 4 %base
-$text_room_t1 = Add %length 7
-%words = Div $text_room_t1 8
-$text_room_t3 = Add %base %used
-$text_room_t2 = Add $text_room_t3 %words
-$text_room_t4 = RegionLen i64x1 4
-$text_room_m5 = CmpGt $text_room_t2 $text_room_t4
-If $text_room_m5
+$st_c2 = Shl %c 1
+$st_b2 = Add %base 2
+%cell = Add $st_b2 $st_c2
+%tbase = RegionLoad i64x1 4 9
+%ttop = RegionLoad i64x1 4 10
+$st_empty = CmpEq %ttop %tbase
+If $st_empty
+  %n = Call sqlitx::column_text(%slot, %c)
+  $st_neg1 = CmpLt %n 0
+  If $st_neg1
+    Return -1
+  End
+  $st_z1 = CmpEq %n 0
+  If $st_z1
+    RegionStore i64x1 4 %cell 0
+    $st_c1 = Add %cell 1
+    RegionStore i64x1 4 $st_c1 0
+    Return 0
+  End
+  %tbase = 32768
+  $st_big1 = CmpGt %n 32768
+  If $st_big1
+    %tbase = %n
+  End
+  %need = Add %tbase %n
+  $st_over1 = CmpGt %need 67108864
+  If $st_over1
+    Return -1
+  End
+  %have = RegionLen i64x1 2
+  $st_grow1 = CmpGt %need %have
+  If $st_grow1
+    $st_gd1 = Sub %need %have
+    _ = RegionGrow i64x1 2 $st_gd1
+  End
+  %j = 0
+  Block
+    Loop proof=1
+      $st_m1 = CmpLt %j %n
+      $st_mn1 = MaskNot $st_m1
+      BrIf $st_mn1 1
+      %lim = Add %j 500000
+      $st_lm1 = CmpGt %lim %n
+      If $st_lm1
+        %lim = %n
+      End
+      Block
+        Loop proof=1
+          $st_m2 = CmpLt %j %lim
+          $st_mn2 = MaskNot $st_m2
+          BrIf $st_mn2 1
+          $st_u1 = RegionLoad u8x1 2 %j
+          $st_d1 = Add %tbase %j
+          RegionStore u8x1 2 $st_d1 $st_u1
+          %j = Add %j 1
+          Br 0
+        End
+      End
+      Br 0
+    End
+  End
+  RegionStore i64x1 4 9 %tbase
+  RegionStore i64x1 4 10 %need
+  RegionStore i64x1 4 %cell 0
+  $st_c1b = Add %cell 1
+  RegionStore i64x1 4 $st_c1b %n
+  Return 0
+End
+%nb = Call sqlitx::column_bytes(%slot, %c)
+$st_neg2 = CmpLt %nb 0
+If $st_neg2
   Return -1
 End
-%at = Add %base %used
-%i = 0
+$st_z2 = CmpEq %nb 0
+If $st_z2
+  RegionStore i64x1 4 %cell 0
+  $st_c2z = Add %cell 1
+  RegionStore i64x1 4 $st_c2z 0
+  Return 0
+End
+$st_ov = CmpGt %nb %tbase
+If $st_ov
+  %delta = Sub %nb %tbase
+  $st_nt = Add %ttop %delta
+  %need = Add $st_nt %nb
+  $st_over2 = CmpGt %need 67108864
+  If $st_over2
+    Return -1
+  End
+  %have = RegionLen i64x1 2
+  $st_grow2 = CmpGt %need %have
+  If $st_grow2
+    $st_gd2 = Sub %need %have
+    _ = RegionGrow i64x1 2 $st_gd2
+  End
+  %j = Sub %ttop %tbase
+  Block
+    Loop proof=1
+      $st_sm1 = CmpGt %j 0
+      $st_smn1 = MaskNot $st_sm1
+      BrIf $st_smn1 1
+      %lim = Sub %j 500000
+      $st_slm = CmpLt %lim 0
+      If $st_slm
+        %lim = 0
+      End
+      Block
+        Loop proof=1
+          $st_sm2 = CmpGt %j %lim
+          $st_smn2 = MaskNot $st_sm2
+          BrIf $st_smn2 1
+          %j = Sub %j 1
+          $st_sp = Add %tbase %j
+          $st_su = RegionLoad u8x1 2 $st_sp
+          $st_dp = Add %nb %j
+          RegionStore u8x1 2 $st_dp $st_su
+          Br 0
+        End
+      End
+      Br 0
+    End
+  End
+  %tbase = %nb
+  %ttop = $st_nt
+  RegionStore i64x1 4 9 %tbase
+  RegionStore i64x1 4 10 %ttop
+End
+%n = Call sqlitx::column_text(%slot, %c)
+$st_neg3 = CmpLt %n 0
+If $st_neg3
+  Return -1
+End
+%need = Add %ttop %n
+$st_over3 = CmpGt %need 67108864
+If $st_over3
+  Return -1
+End
+%have = RegionLen i64x1 2
+$st_grow3 = CmpGt %need %have
+If $st_grow3
+  $st_gd3 = Sub %need %have
+  _ = RegionGrow i64x1 2 $st_gd3
+End
+%j = 0
 Block
   Loop proof=1
-    %chunk0 = 0
+    $st_m3 = CmpLt %j %n
+    $st_mn3 = MaskNot $st_m3
+    BrIf $st_mn3 1
+    %lim = Add %j 500000
+    $st_lm3 = CmpGt %lim %n
+    If $st_lm3
+      %lim = %n
+    End
     Block
       Loop proof=1
-        $text_room_m6 = CmpLt %chunk0 1000000
-        $text_room_m7 = MaskNot $text_room_m6
-        BrIf $text_room_m7 1
-        %chunk0 = Add %chunk0 1
-        $text_room_m8 = CmpLt %i %words
-        $text_room_m9 = MaskNot $text_room_m8
-        BrIf $text_room_m9 3
-        $text_room_t10 = Add %at %i
-        RegionStore i64x1 4 $text_room_t10 0
-        %i = Add %i 1
+        $st_m4 = CmpLt %j %lim
+        $st_mn4 = MaskNot $st_m4
+        BrIf $st_mn4 1
+        $st_u3 = RegionLoad u8x1 2 %j
+        $st_d3 = Add %ttop %j
+        RegionStore u8x1 2 $st_d3 $st_u3
+        %j = Add %j 1
         Br 0
       End
     End
     Br 0
   End
 End
-$text_room_t11 = Add %used %words
-RegionStore i64x1 4 %base $text_room_t11
-$text_room_t13 = Add %base 2
-$text_room_t14 = Mul %c 2
-$text_room_t12 = Add $text_room_t13 $text_room_t14
-RegionStore i64x1 4 $text_room_t12 %used
-$text_room_t16 = Add %base 3
-$text_room_t17 = Mul %c 2
-$text_room_t15 = Add $text_room_t16 $text_room_t17
-RegionStore i64x1 4 $text_room_t15 %length
-Return %at
+%rel = Sub %ttop %tbase
+RegionStore i64x1 4 10 %need
+RegionStore i64x1 4 %cell %rel
+$st_c3 = Add %cell 1
+RegionStore i64x1 4 $st_c3 %n
+Return 0
 End 0
 
 # set_float(base, c, d_v)
@@ -1331,47 +1487,11 @@ Block
             $row_t40 = Call 14(-7)
             Return $row_t40
           End
-          %n = Call sqlitx::column_text(%slot, %c)
-          $row_m41 = CmpLt %n 0
-          If $row_m41
-            $row_t42 = Call 14(-3)
-            Return $row_t42
-          End
-          %at = Call 39(%base, %c, %n)
+          %at = Call 39(%base, %c, %slot)
           $row_m43 = CmpLt %at 0
           If $row_m43
             $row_t44 = Call 14(-3)
             Return $row_t44
-          End
-          %j = 0
-          Block
-            Loop proof=1
-              %chunk2 = 0
-              Block
-                Loop proof=1
-                  $row_m45 = CmpLt %chunk2 1000000
-                  $row_m46 = MaskNot $row_m45
-                  BrIf $row_m46 1
-                  %chunk2 = Add %chunk2 1
-                  $row_m47 = CmpLt %j %n
-                  $row_m48 = MaskNot $row_m47
-                  BrIf $row_m48 3
-                  $row_t49 = Div %j 8
-                  %w = Add %at $row_t49
-                  $row_t51 = RegionLoad i64x1 4 %w
-                  $row_u54 = RegionLoad u8x1 2 %j
-                  $row_t53 = Cast $row_u54
-                  $row_t56 = Rem %j 8
-                  $row_t55 = Mul $row_t56 8
-                  $row_t52 = Shl $row_t53 $row_t55
-                  $row_t50 = BitOr $row_t51 $row_t52
-                  RegionStore i64x1 4 %w $row_t50
-                  %j = Add %j 1
-                  Br 0
-                End
-              End
-              Br 0
-            End
           End
         End
       End
@@ -1408,6 +1528,8 @@ If $run_m3
   Return $run_t4
 End
 %slot = RegionLoad i64x1 4 7
+RegionStore i64x1 4 9 0
+RegionStore i64x1 4 10 0
 %base = 17408
 %rows = 0
 %running = 1
@@ -1512,4 +1634,22 @@ End
 RegionStore i64x1 4 3 %rows
 $run_t38 = Call 30(%mode, %rows)
 Return $run_t38
+End 0
+
+# off(q, c)
+#   Byte offset of text column c in sqlitx.buf, or -8 when no row is active.
+Func dbrt::off
+local %q = 0
+local %c = 1
+local %k = 2
+
+%k = Call 31(%q, %c)
+$off_m1 = CmpLt %k 0
+If $off_m1
+  Return -8
+End
+$off_tb = RegionLoad i64x1 4 9
+$off_rel = RegionLoad i64x1 4 %k
+$off_res = Add $off_tb $off_rel
+Return $off_res
 End 0
