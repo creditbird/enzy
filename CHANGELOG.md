@@ -2,7 +2,7 @@
 
 All notable changes to **Enzy** will be documented in this file.
 
-## [Unreleased] — 0.1.0-dev
+## [0.1.0] — 2026-12-27
 
 ### Added
 - Wired `enzy sql` into the unified `enzy` CLI (`src/cli/enzy_cli.rul`, `enzy <gen|build|sql>`, 11/64 regions, `cap 0x138`, zero FFI) with unified E2E tests (`tests/gen/cli_sql.py`, `scripts/test-sql-db.sh`) and aligned v0.1.0 documentation (`docs/CLI.md`, `docs/SQL.md`, `README.md`, `README.vi.md`).
@@ -14,3 +14,6 @@ All notable changes to **Enzy** will be documented in this file.
 - `enzy_auth`: API keys, HS256 tokens with scopes, secret rotation and sliding-window rate limits.
 - Initial pure-Rul repository scaffold, `CAP_NONE` core version module (`src/core/version.rul`), `Tier 0 == Native AOT` differential test harness (`tests/version_test.rul`), and reproducible verification script (`scripts/build.sh`).
 - `enzy_wire` (`src/wire/enzy_wire.rul`, `cap 0x0`): incremental HTTP/1.1 request parser and response writer with tests in `tests/wire/`, and the runtime interface in `docs/INTERFACE.md`; default connection slots changed from 256 to 128.
+
+### Fixed
+- `enzy sql -h` and `enzy sql --help` now print usage to stdout and exit `0`, matching `enzy`, `enzy gen`, `enzy build`, and `docs/CLI.md`.

@@ -8,7 +8,7 @@ export region enzy_sql.src 0
 export region enzy_sql.out 1
 export region enzy_sql.t 2
 
-export func enzy_sql::run 191
+export func enzy_sql::run 192
 
 # Every loop is bounded by proof 1.
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
@@ -199,15 +199,16 @@ proof auto rule=func_sig target=179 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=180 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=181 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=182 lo=0 hi=0 witness=i64
-proof auto rule=func_sig target=183 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=183 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=184 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=185 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=186 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=185 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=186 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=187 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=188 lo=3 hi=i64,i64,i64 witness=i64
-proof auto rule=func_sig target=189 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=188 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=189 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=190 lo=0 hi=0 witness=i64
-proof auto rule=func_sig target=191 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=191 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=192 lo=1 hi=i64 witness=i64
 
 func_region_effect func=0 slots=0,1,2 pre=owned post=owned
 func_region_effect func=1 slots=0,1,2 pre=owned post=owned
@@ -401,6 +402,7 @@ func_region_effect func=188 slots=0,1,2 pre=owned post=owned
 func_region_effect func=189 slots=0,1,2 pre=owned post=owned
 func_region_effect func=190 slots=0,1,2 pre=owned post=owned
 func_region_effect func=191 slots=0,1,2 pre=owned post=owned
+func_region_effect func=192 slots=0,1,2 pre=owned post=owned
 
 # Constant bytes.
 data seg 0 {
@@ -824,6 +826,8 @@ data seg 0 {
   k417 = hex "746f6f206d616e79207175657269657320666f72207468697320656e67696e652028363420666f722053514c6974652c2032353620666f7220506f737467726553514c29"
   k418 = hex "6e6f20222d2d206e616d653a2220717565727920666f756e64"
   k419 = hex "656e7a792e627566"
+  k420 = hex "2d68"
+  k421 = hex "2d2d68656c70"
 }
 
 # emit_err(sp)
@@ -10003,8 +10007,41 @@ _ = Call 0(54009213747302)
 Return 2
 End 0
 
-# arg_is(at, sp)
+# help()
 Func 183
+local %sp = 0
+local %off = 1
+local %n = 2
+local %i = 3
+
+%sp = 54009213747302
+%off = ShrU %sp 32
+%n = BitAnd %sp 4294967295
+%i = 0
+Block
+  Loop proof=1
+    $help_m1 = CmpLt %i %n
+    $help_m2 = MaskNot $help_m1
+    BrIf $help_m2 1
+    $help_t3 = Add 2040000 %i
+    $help_t5 = Add %off %i
+    $help_u6 = ConstDataLoad u8x1 0 $help_t5
+    $help_t4 = Cast $help_u6
+    $help_b7 = Cast u8x1 $help_t4
+    RegionStore u8x1 0 $help_t3 $help_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+$help_a8 = Add 1 0
+$help_a9 = Add 2040000 0
+$help_a10 = Add %n 0
+_ = SysWrite $help_a8 0 $help_a9 $help_a10
+Return 0
+End 0
+
+# arg_is(at, sp)
+Func 184
 local %at = 0
 local %sp = 1
 local %off = 2
@@ -10049,7 +10086,7 @@ End 0
 
 # read_arg(i, at)
 #   Copies argument i to src[at], NUL terminated; returns its length.
-Func 184
+Func 185
 local %i = 0
 local %at = 1
 local %n = 2
@@ -10080,16 +10117,16 @@ Return %n
 End 0
 
 # engine(at)
-Func 185
+Func 186
 local %at = 0
 
-$engine_t1 = Call 183(%at, 54447300411398)
+$engine_t1 = Call 184(%at, 54447300411398)
 $engine_m2 = CmpEq $engine_t1 0
 $engine_m3 = MaskNot $engine_m2
 If $engine_m3
   RegionStore i64x1 2 0 1
 Else
-  $engine_t4 = Call 183(%at, 54473070215176)
+  $engine_t4 = Call 184(%at, 54473070215176)
   $engine_m5 = CmpEq $engine_t4 0
   $engine_m6 = MaskNot $engine_m5
   If $engine_m6
@@ -10103,7 +10140,7 @@ End 0
 
 # buf(at, n)
 #   Parses REGION[:LEN].
-Func 186
+Func 187
 local %at = 0
 local %n = 1
 local %colon = 2
@@ -10267,7 +10304,7 @@ End 0
 
 # option(i, slot)
 #   Handles the option at argument i; returns 0, or -1 for wrong usage.
-Func 187
+Func 188
 local %i = 0
 local %slot = 1
 local %k = 2
@@ -10277,37 +10314,37 @@ local %n = 5
 
 $option_t1 = Mul %slot 4096
 %k = Add 2000000 $option_t1
-$option_t2 = Call 184(%i, 2040000)
+$option_t2 = Call 185(%i, 2040000)
 $option_m3 = CmpLt $option_t2 0
 If $option_m3
   Return -1
 End
 %which = -1
-$option_t4 = Call 183(2040000, 54507429953544)
+$option_t4 = Call 184(2040000, 54507429953544)
 $option_m5 = CmpEq $option_t4 0
 $option_m6 = MaskNot $option_m5
 If $option_m6
   %which = 0
 Else
-  $option_t7 = Call 183(2040000, 54541789691912)
+  $option_t7 = Call 184(2040000, 54541789691912)
   $option_m8 = CmpEq $option_t7 0
   $option_m9 = MaskNot $option_m8
   If $option_m9
     %which = 1
   Else
-    $option_t10 = Call 183(2040000, 54576149430281)
+    $option_t10 = Call 184(2040000, 54576149430281)
     $option_m11 = CmpEq $option_t10 0
     $option_m12 = MaskNot $option_m11
     If $option_m12
       %which = 2
     Else
-      $option_t13 = Call 183(2040000, 54614804135941)
+      $option_t13 = Call 184(2040000, 54614804135941)
       $option_m14 = CmpEq $option_t13 0
       $option_m15 = MaskNot $option_m14
       If $option_m15
         %which = 3
       Else
-        $option_t16 = Call 183(2040000, 54636278972421)
+        $option_t16 = Call 184(2040000, 54636278972421)
         $option_m17 = CmpEq $option_t16 0
         $option_m18 = MaskNot $option_m17
         If $option_m18
@@ -10333,7 +10370,7 @@ $option_t25 = RegionLoad i64x1 2 40
 $option_t24 = BitOr $option_t25 %bit
 RegionStore i64x1 2 40 $option_t24
 $option_t26 = Add %i 1
-%n = Call 184($option_t26, %k)
+%n = Call 185($option_t26, %k)
 $option_m27 = CmpGt %n 0
 $option_m28 = MaskNot $option_m27
 If $option_m28
@@ -10341,7 +10378,7 @@ If $option_m28
 End
 $option_m29 = CmpEq %which 0
 If $option_m29
-  $option_t30 = Call 185(%k)
+  $option_t30 = Call 186(%k)
   Return $option_t30
 End
 $option_m31 = CmpEq %which 1
@@ -10356,7 +10393,7 @@ Else
     If $option_m33
       RegionStore i64x1 2 4 %k
     Else
-      $option_t34 = Call 186(%k, %n)
+      $option_t34 = Call 187(%k, %n)
       Return $option_t34
     End
   End
@@ -10365,7 +10402,7 @@ Return 0
 End 0
 
 # has_part(at, n, sp)
-Func 188
+Func 189
 local %at = 0
 local %n = 1
 local %sp = 2
@@ -10422,7 +10459,7 @@ End 0
 
 # query_name()
 #   Rejects duplicate names and names that look like a generated function.
-Func 189
+Func 190
 local %head = 0
 local %k = 1
 local %s = 2
@@ -10440,27 +10477,27 @@ $query_name_t2 = Add %k 1
 $query_name_t3 = Add %k 2
 %n = RegionLoad i64x1 2 $query_name_t3
 %sc0 = 1
-$query_name_t4 = Call 188(%s, %n, 53669911330821)
+$query_name_t4 = Call 189(%s, %n, 53669911330821)
 $query_name_m5 = CmpEq $query_name_t4 0
 $query_name_m6 = MaskNot $query_name_m5
 $query_name_m7 = MaskNot $query_name_m6
 If $query_name_m7
-  $query_name_t8 = Call 188(%s, %n, 52342766436357)
+  $query_name_t8 = Call 189(%s, %n, 52342766436357)
   $query_name_m9 = CmpEq $query_name_t8 0
   $query_name_m10 = MaskNot $query_name_m9
   $query_name_m11 = MaskNot $query_name_m10
   If $query_name_m11
-    $query_name_t12 = Call 188(%s, %n, 48661979463685)
+    $query_name_t12 = Call 189(%s, %n, 48661979463685)
     $query_name_m13 = CmpEq $query_name_t12 0
     $query_name_m14 = MaskNot $query_name_m13
     $query_name_m15 = MaskNot $query_name_m14
     If $query_name_m15
-      $query_name_t16 = Call 188(%s, %n, 49246095015945)
+      $query_name_t16 = Call 189(%s, %n, 49246095015945)
       $query_name_m17 = CmpEq $query_name_t16 0
       $query_name_m18 = MaskNot $query_name_m17
       $query_name_m19 = MaskNot $query_name_m18
       If $query_name_m19
-        $query_name_t20 = Call 188(%s, %n, 53291954208776)
+        $query_name_t20 = Call 189(%s, %n, 53291954208776)
         $query_name_m21 = CmpEq $query_name_t20 0
         $query_name_m22 = MaskNot $query_name_m21
         $query_name_m23 = MaskNot $query_name_m22
@@ -10524,7 +10561,7 @@ Return 0
 End 0
 
 # generate()
-Func 190
+Func 191
 local %n = 0
 local %m = 1
 
@@ -10551,7 +10588,7 @@ Block
     $generate_t9 = Call 18()
     $generate_m10 = CmpEq $generate_t9 7
     If $generate_m10
-      _ = Call 189()
+      _ = Call 190()
     End
     _ = Call 138()
     _ = Call 180()
@@ -10576,8 +10613,9 @@ local %dflt = 1
 local %name = 2
 local %i = 3
 local %argc = 4
-local %slot = 5
-local %sc0 = 6
+local %sc0 = 5
+local %slot = 6
+local %sc1 = 7
 
 RegionNew i64x1 2 344000
 RegionNew u8x1 0 2056000
@@ -10613,65 +10651,90 @@ Block
     $run_m11 = CmpLt %i %argc
     $run_m12 = MaskNot $run_m11
     BrIf $run_m12 1
-    $run_t13 = Add %i 1
-    $run_m14 = CmpLt $run_t13 %argc
-    $run_m15 = MaskNot $run_m14
-    If $run_m15
-      $run_t16 = Call 182()
-      Return $run_t16
+    $run_t13 = Call 185(%i, 2040000)
+    $run_m14 = CmpLt $run_t13 0
+    If $run_m14
+      $run_t15 = Call 182()
+      Return $run_t15
+    End
+    %sc0 = 1
+    $run_t16 = Call 184(2040000, 55495272431618)
+    $run_m17 = CmpEq $run_t16 0
+    $run_m18 = MaskNot $run_m17
+    $run_m19 = MaskNot $run_m18
+    If $run_m19
+      $run_t20 = Call 184(2040000, 55503862366214)
+      $run_m21 = CmpEq $run_t20 0
+      $run_m22 = MaskNot $run_m21
+      $run_m23 = MaskNot $run_m22
+      If $run_m23
+        %sc0 = 0
+      End
+    End
+    $run_m24 = CmpEq %sc0 1
+    If $run_m24
+      $run_t25 = Call 183()
+      Return $run_t25
+    End
+    $run_t26 = Add %i 1
+    $run_m27 = CmpLt $run_t26 %argc
+    $run_m28 = MaskNot $run_m27
+    If $run_m28
+      $run_t29 = Call 182()
+      Return $run_t29
     End
     %slot = 0
-    $run_t17 = Sub %i %first
-    $run_m18 = CmpLt $run_t17 10
-    If $run_m18
-      $run_t19 = Sub %i %first
-      %slot = Div $run_t19 2
+    $run_t30 = Sub %i %first
+    $run_m31 = CmpLt $run_t30 10
+    If $run_m31
+      $run_t32 = Sub %i %first
+      %slot = Div $run_t32 2
     End
-    $run_t20 = Sub %i %first
-    $run_m21 = CmpLt $run_t20 10
-    $run_m22 = MaskNot $run_m21
-    If $run_m22
-      $run_t23 = Call 182()
-      Return $run_t23
+    $run_t33 = Sub %i %first
+    $run_m34 = CmpLt $run_t33 10
+    $run_m35 = MaskNot $run_m34
+    If $run_m35
+      $run_t36 = Call 182()
+      Return $run_t36
     End
-    $run_t24 = Call 187(%i, %slot)
-    $run_m25 = CmpEq $run_t24 0
-    $run_m26 = MaskNot $run_m25
-    If $run_m26
-      $run_t27 = Call 182()
-      Return $run_t27
+    $run_t37 = Call 188(%i, %slot)
+    $run_m38 = CmpEq $run_t37 0
+    $run_m39 = MaskNot $run_m38
+    If $run_m39
+      $run_t40 = Call 182()
+      Return $run_t40
     End
     %i = Add %i 2
     Br 0
   End
 End
-%sc0 = 1
-$run_t28 = RegionLoad i64x1 2 0
-$run_m29 = CmpEq $run_t28 0
-$run_m30 = MaskNot $run_m29
-If $run_m30
-  $run_t31 = RegionLoad i64x1 2 2
-  $run_m32 = CmpEq $run_t31 0
-  $run_m33 = MaskNot $run_m32
-  If $run_m33
-    $run_t34 = RegionLoad i64x1 2 3
-    $run_m35 = CmpEq $run_t34 0
-    $run_m36 = MaskNot $run_m35
-    If $run_m36
-      $run_t37 = RegionLoad i64x1 2 4
-      $run_m38 = CmpEq $run_t37 0
-      $run_m39 = MaskNot $run_m38
-      If $run_m39
-        %sc0 = 0
+%sc1 = 1
+$run_t41 = RegionLoad i64x1 2 0
+$run_m42 = CmpEq $run_t41 0
+$run_m43 = MaskNot $run_m42
+If $run_m43
+  $run_t44 = RegionLoad i64x1 2 2
+  $run_m45 = CmpEq $run_t44 0
+  $run_m46 = MaskNot $run_m45
+  If $run_m46
+    $run_t47 = RegionLoad i64x1 2 3
+    $run_m48 = CmpEq $run_t47 0
+    $run_m49 = MaskNot $run_m48
+    If $run_m49
+      $run_t50 = RegionLoad i64x1 2 4
+      $run_m51 = CmpEq $run_t50 0
+      $run_m52 = MaskNot $run_m51
+      If $run_m52
+        %sc1 = 0
       End
     End
   End
 End
-$run_m40 = CmpEq %sc0 1
-If $run_m40
-  $run_t41 = Call 182()
-  Return $run_t41
+$run_m53 = CmpEq %sc1 1
+If $run_m53
+  $run_t54 = Call 182()
+  Return $run_t54
 End
-_ = Call 190()
+_ = Call 191()
 Return 0
 End 0

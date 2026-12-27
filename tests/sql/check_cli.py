@@ -138,6 +138,10 @@ def rejected(cli):
 def usage(cli):
     out = os.path.join(cli.work, "u.rul")
     good = ["--engine", "sqlite", "--schema", SCHEMA, "--queries", QUERIES, "--out", out]
+    for args in (["-h"], ["--help"], ["--engine", "sqlite", "-h"]):
+        done = subprocess.run([cli.bin] + args, capture_output=True, text=True, timeout=15)
+        check(done.returncode == 0 and "usage: enzy sql " in done.stdout and done.stderr == "",
+              "help %r" % args, "exit %s out=%r err=%r" % (done.returncode, done.stdout, done.stderr))
     for args in (
         [],
         good[2:],
