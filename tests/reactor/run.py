@@ -43,10 +43,11 @@ def free_port():
 
 
 class Server:
-    def __init__(self, *options):
+    def __init__(self, *options, expect_exit=False):
         self.port = free_port()
         self.log = tempfile.TemporaryFile()
         self.clients = []
+        self.expect_exit = expect_exit
         self.proc = subprocess.Popen(
             [BINARY, str(self.port), *options],
             stdout=subprocess.DEVNULL,
@@ -72,7 +73,7 @@ class Server:
         self.proc.kill()
         self.proc.wait()
         self.log.close()
-        if kind is None:
+        if kind is None and not self.expect_exit:
             check(alive, "server exited during the test")
 
     def client(self, rcvbuf=None):
@@ -783,6 +784,111 @@ def test_next_event_over_one_million_turns():
         rc = srv.proc.poll()
         check(rc is None, "server exited with code %s after %d writes" % (rc, rounds * 4))
         expect(srv.client().request("GET", "/health"), 200, b"ok")
+
+
+# 13
+def test_drain_and_stat8():
+    with Server(expect_exit=True) as srv:
+        # stat(8) counts active slots (held + /stat itself).
+        s0 = srv.stat()
+        check(s0[8] == 1, "expected 1 active slot during /stat, got %r" % s0)
+
+        # Idle keep-alive connections that must close immediately on drain().
+        idles = [srv.client() for _ in range(4)]
+        for c in idles:
+            expect(c.request("GET", "/health"), 200, b"ok")
+
+        # Deferred request (ST_DEFER) plus a half-sent releaser (ST_RECV).
+        held = srv.client()
+        held.send(request_bytes("GET", "/hold"))
+        wait_stat(srv, 7, 1)
+        check(srv.stat()[8] == 2, "expected 2 active slots (held + /stat)")
+
+        releaser = srv.client()
+        releaser.send(b"GET /ready?release=1 HTTP/1.1\r\nHo")
+
+        # Half-sent request (ST_RECV) that will finish after drain().
+        partial = srv.client()
+        partial.send(request_bytes("POST", "/echo", [("Content-Length", "5")], length=False) + b"he")
+
+        # Second drain request started before first drain() to test idempotency.
+        drain2 = srv.client()
+        drain2.send(b"POST /dr")
+
+        # Large response stalled in ST_SEND before drain().
+        big = srv.client(rcvbuf=4096)
+        big.send(request_bytes("GET", "/big"))
+        check(select.select([big.sock], [], [], 5)[0], "big response did not start")
+        time.sleep(0.05)
+
+        # Trigger drain() and inspect JSON body + Connection: close.
+        ctl = srv.client()
+        status, headers, body = ctl.request("POST", "/drain")
+        check(status == 200, "drain status %d" % status)
+        check(headers.get("connection") == "close", "drain response missing Connection: close: %r" % headers)
+        info = json.loads(body)
+        check(info["pre"] == -9, "drain() before listen() returned %r, expected -9" % info["pre"])
+        check(info["rc"] == 0, "first drain() returned %r" % info["rc"])
+        check(info["active"] >= 5, "expected >= 5 active slots during drain, got %r" % info)
+        ctl.eof()
+
+        # (b) New connections are refused immediately.
+        refused_new = False
+        try:
+            s = socket.create_connection(("127.0.0.1", srv.port), 1)
+            s.close()
+        except ConnectionRefusedError:
+            refused_new = True
+        check(refused_new, "new connection was accepted after drain()")
+
+        # (b) Idle connections closed immediately.
+        for c in idles:
+            c.eof(seconds=1)
+
+        # Server stays alive while in-flight slots remain.
+        check(srv.proc.poll() is None, "server exited while slots were still active")
+
+        # (b) Second drain() is idempotent and returns 0 with Connection: close.
+        drain2.send(b"ain HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n")
+        st2, hdr2, body2 = drain2.response()
+        check(st2 == 200 and json.loads(body2)["rc"] == 0, "second drain() failed: %d %r" % (st2, body2))
+        check(hdr2.get("connection") == "close", "second drain missing Connection: close")
+        drain2.eof()
+
+        # (c) Half-sent ST_RECV completes cleanly with Connection: close; pipelined request is NOT served.
+        partial.send(b"llo" + request_bytes("GET", "/plain"))
+        st_p, hdr_p, body_p = partial.response()
+        check(st_p == 200 and body_p == b"hello", "partial echo failed: %d %r" % (st_p, body_p))
+        check(hdr_p.get("connection") == "close", "partial response missing Connection: close")
+        partial.eof(seconds=2)
+
+        # (c) Half-sent releaser + deferred ST_DEFER both complete with Connection: close.
+        releaser.send(b"st: test\r\n\r\n")
+        st_r, hdr_r, body_r = releaser.response()
+        check(st_r == 200 and body_r == b'{"released":1}', "releaser failed: %d %r" % (st_r, body_r))
+        check(hdr_r.get("connection") == "close", "releaser missing Connection: close")
+        releaser.eof()
+
+        st_h, hdr_h, body_h = held.response()
+        check(st_h == 200 and body_h == b'{"held":true}', "held failed: %d %r" % (st_h, body_h))
+        check(hdr_h.get("connection") == "close", "held missing Connection: close")
+        held.eof()
+
+        # (c) Large response in ST_SEND drains 100% of bytes and closes cleanly.
+        while b"\r\n\r\n" not in big.buf or len(big.buf) < big.buf.find(b"\r\n\r\n") + 4 + len(BIG):
+            chunk = big.sock.recv(65536)
+            check(chunk, "big response truncated at %d bytes" % len(big.buf))
+            big.buf += chunk
+        expect(big.response(), 200, BIG)
+        big.eof()
+
+        # Once all active slots finish, stat(8) drops to 0 and gate_app exits immediately.
+        t0 = time.monotonic()
+        rc = srv.proc.wait(timeout=2)
+        took = time.monotonic() - t0
+        check(rc == 0, "server exited with %d after drain" % rc)
+        check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
+        check(took < 1.0, "drain exit took too long: %.2f s" % took)
 
 
 def main():
