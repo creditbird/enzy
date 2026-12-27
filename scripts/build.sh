@@ -16,8 +16,8 @@ BUDGET_DIRS=(src/wire src/auth src/reactor)
 # to use copies you already have.
 RUL_TAG=v1.3.3
 RUL_EXT_REV=8400d3495f437986318c085ae933b7012c12ba7c
-RUL_STDLIB="${RUL_STDLIB:-build/deps/rul/stdlib}"
-RUL_EXT="${RUL_EXT:-build/deps/rul-ext}"
+export RUL_STDLIB="${RUL_STDLIB:-build/deps/rul/stdlib}"
+export RUL_EXT="${RUL_EXT:-build/deps/rul-ext}"
 
 # Shallow checkout of one revision: fetch_rev <url> <tag or commit> <directory>
 fetch_rev() {
@@ -48,11 +48,11 @@ run_cli() {
   rul build build/enzy.rl -o build/enzy
 }
 
-# `enzy gen` on the sample application: errors, sockets, router and region sets.
+# `enzy gen` on the sample application: errors, sockets, router, schema and region sets.
 run_gen_test() {
   run_cli || return 1
   local t
-  for t in run router effects; do
+  for t in run router schema effects; do
     PYTHONDONTWRITEBYTECODE=1 python3 "tests/gen/$t.py" --enzy build/enzy || return 1
   done
 }
