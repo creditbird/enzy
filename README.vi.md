@@ -88,6 +88,18 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
+## Benchmark hiệu năng (v0.1.0, đối đầu 5 bên trên 1 nhân CPU)
+
+Đo xen kẽ tái lập trên đúng 1 nhân CPU khoá cứng (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, xác thực `X-API-Key` SHA-256 hằng thời gian + RBAC + kiểm schema JSON, 5 vòng xoay vòng, `33,09 triệu` request, `0` lỗi; báo cáo đầy đủ tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+
+| Đối tượng | Kích thước | Khởi động lạnh | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
+|---|---:|---:|---:|---:|---:|
+| **Enzy v0.1.0 (Rul thuần)** | **136.3 KiB** | **2.63 ms** | **117,116 rps** (`p99 1.04 ms`) | **66,333 rps** (`p99 1.54 ms`) | **44,608 rps** (`p99 2.26 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 16.75 ms | 156,422 rps (`p99 0.74 ms`) | 103,373 rps (`p99 0.96 ms`) | 64,455 rps (`p99 1.37 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 4.39 ms | 111,970 rps (`p99 0.98 ms`) | 75,861 rps (`p99 1.27 ms`) | 45,907 rps (`p99 2.04 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 167.92 ms | 98,322 rps (`p99 1.15 ms`) | 56,456 rps (`p99 1.77 ms`) | 31,237 rps (`p99 3.34 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 16.58 ms | 63,259 rps (`p99 2.29 ms`) | 33,193 rps (`p99 2.96 ms`) | 20,056 rps (`p99 5.40 ms`) |
+
 ## Trạng thái v0.1.0 & Tài liệu
 
 Enzy `v0.1.0` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `enzy_auth`, `enzy_reactor`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm xuất OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB ở v0.1 chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
@@ -95,6 +107,7 @@ Enzy `v0.1.0` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `
 - [Giao diện Runtime (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [Tài liệu dòng lệnh CLI (`docs/CLI.md`)](./docs/CLI.md)
 - [Tài liệu Typed SQL (`docs/SQL.md`)](./docs/SQL.md)
+- [Benchmark 5 bên (`docs/BENCHMARKS.md`)](./docs/BENCHMARKS.md) & [Bộ đo (`benchmarks/`)](./benchmarks/)
 - [Ứng dụng HTTP mẫu (`examples/orders/`)](./examples/orders/)
 - [Schema & Truy vấn SQL mẫu (`examples/sql/`)](./examples/sql/)
 - [Nhật ký thay đổi (`CHANGELOG.md`)](./CHANGELOG.md)
