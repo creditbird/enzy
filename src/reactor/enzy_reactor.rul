@@ -519,22 +519,54 @@ Return 0
 End 0
 
 # func 16: clock()
+# Reads CLOCK_MONOTONIC every turn and refreshes CLOCK_REALTIME once per second
+# using the cached nanosecond offset (slots 60..62), cutting per-request syscalls
+# without weakening deadlines or Date:/now_s() accuracy.
 Func 16
 local %t = 0
-local %r = 1
+local %ms = 1
+local %r = 2
+local %init = 3
+local %sync = 4
+local %base = 5
+local %need = 6
 
 # t = sys_clock(1)
 $f16_a1 = Add 1 0
 %t = SysClockGettime i64x1 a=$f16_a1 b=0
-# sg(G_NOW, t // 1000000)
-$f16_t2 = Div %t 1000000
-RegionStore i64x1 2 3 $f16_t2
-# r = sys_clock(0)
-$f16_a3 = Add 0 0
-%r = SysClockGettime i64x1 a=$f16_a3 b=0
-# sg(G_NOWS, r // 1000000000)
-$f16_t4 = Div %r 1000000000
-RegionStore i64x1 2 4 $f16_t4
+%ms = Div %t 1000000
+RegionStore i64x1 2 3 %ms
+%init = RegionLoad i64x1 2 60
+%need = 0
+$f16_m0 = CmpEq %init 0
+If $f16_m0
+  %need = 1
+Else
+  %sync = RegionLoad i64x1 2 61
+  $f16_dt = Sub %ms %sync
+  $f16_lt = CmpLt $f16_dt 1000
+  $f16_exp = MaskNot $f16_lt
+  If $f16_exp
+    %need = 1
+  End
+End
+$f16_mn = CmpEq %need 1
+If $f16_mn
+  # r = sys_clock(0)
+  $f16_a3 = Add 0 0
+  %r = SysClockGettime i64x1 a=$f16_a3 b=0
+  $f16_t4 = Div %r 1000000000
+  RegionStore i64x1 2 4 $f16_t4
+  %base = Sub %r %t
+  RegionStore i64x1 2 60 1
+  RegionStore i64x1 2 61 %ms
+  RegionStore i64x1 2 62 %base
+Else
+  %base = RegionLoad i64x1 2 62
+  $f16_est = Add %t %base
+  $f16_sec = Div $f16_est 1000000000
+  RegionStore i64x1 2 4 $f16_sec
+End
 # return 0
 Return 0
 End 0
@@ -2228,23 +2260,24 @@ End 0
 # func 46: free_slot()
 Func 46
 local %i = 0
+local %at = 1
 
 # for i in range(NSLOT):
 %i = 0
+%at = 1856
 Block
   Loop proof=1
     $f46_m1 = CmpLt %i 128
     $f46_m2 = MaskNot $f46_m1
     BrIf $f46_m2 1
-    # if g(_sb(i) + S_ST) == ST_FREE:
-    $f46_t5 = Call 9(%i)  # _sb
-    $f46_t4 = Add $f46_t5 0
-    $f46_t3 = RegionLoad i64x1 2 $f46_t4
+    # if g(at + S_ST) == ST_FREE:
+    $f46_t3 = RegionLoad i64x1 2 %at
     $f46_m6 = CmpEq $f46_t3 0
     If $f46_m6
       # return i
       Return %i
     End
+    %at = Add %at 12
     %i = Add %i 1
     Br 0
   End
@@ -3470,29 +3503,33 @@ local %at = 5
 local %u = 6
 local %used = 7
 local %q = 8
+local %nq = 9
+local %seen = 10
 
 # turn = g(G_TURN)
 %turn = RegionLoad i64x1 2 7
 # most = g(G_C5)
 %most = RegionLoad i64x1 2 28
+# nq = g(G_NQ)
+%nq = RegionLoad i64x1 2 9
 # best = -1
 %best = -1
 # when = FAR
 %when = 4611686018427387904
-# for i in range(NSLOT):
+# for i in range(NSLOT) with early exit once all G_NQ queued slots are visited:
 %i = 0
+%at = 1856
+%seen = 0
 Block
   Loop proof=1
     $f60_m1 = CmpLt %i 128
     $f60_m2 = MaskNot $f60_m1
     BrIf $f60_m2 1
-    # at = _sb(i)
-    %at = Call 9(%i)  # _sb
     # if g(at + S_ST) == ST_QUEUED:
-    $f60_t4 = Add %at 0
-    $f60_t3 = RegionLoad i64x1 2 $f60_t4
+    $f60_t3 = RegionLoad i64x1 2 %at
     $f60_m5 = CmpEq $f60_t3 2
     If $f60_m5
+      %seen = Add %seen 1
       # u = g(at + S_TURN)
       $f60_t6 = Add %at 9
       %u = RegionLoad i64x1 2 $f60_t6
@@ -3520,7 +3557,12 @@ Block
           %when = %q
         End
       End
+      $f60_all = CmpEq %seen %nq
+      If $f60_all
+        Br 3
+      End
     End
+    %at = Add %at 12
     %i = Add %i 1
     Br 0
   End

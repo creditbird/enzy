@@ -503,9 +503,7 @@ Block
         $f3_t6 = Add %dst %i
         $f3_t8 = Add %src %i
         $f3_u9 = RegionLoad u8x1 0 $f3_t8
-        $f3_t7 = Cast $f3_u9
-        $f3_b10 = Cast u8x1 $f3_t7
-        RegionStore u8x1 0 $f3_t6 $f3_b10
+        RegionStore u8x1 0 $f3_t6 $f3_u9
         # i = i + 1
         %i = Add %i 1
         Br 0
@@ -541,9 +539,7 @@ Block
     $f4_t3 = Add %dst %i
     $f4_t5 = Add %src %i
     $f4_u6 = ConstDataLoad u8x1 0 $f4_t5
-    $f4_t4 = Cast $f4_u6
-    $f4_b7 = Cast u8x1 $f4_t4
-    RegionStore u8x1 0 $f4_t3 $f4_b7
+    RegionStore u8x1 0 $f4_t3 $f4_u6
     %i = Add %i 1
     Br 0
   End
@@ -559,6 +555,7 @@ local %n = 1
 local %pair = 2
 local %src = 3
 local %i = 4
+local %b = 5
 
 # if n != (pair & 4294967295):
 $f5_t1 = BitAnd %pair 4294967295
@@ -580,12 +577,17 @@ Block
     # if _lower(byte(off + i)) != cbyte(src + i):
     $f5_t8 = Add %off %i
     $f5_u9 = RegionLoad u8x1 0 $f5_t8
-    $f5_t7 = Cast $f5_u9
-    $f5_t6 = Call 0($f5_t7)  # _lower
+    %b = Cast $f5_u9
+    $f5_ge = CmpGt %b 64
+    $f5_le = CmpLt %b 91
+    $f5_up = MaskAnd $f5_ge $f5_le
+    If $f5_up
+      %b = Add %b 32
+    End
     $f5_t11 = Add %src %i
     $f5_u12 = ConstDataLoad u8x1 0 $f5_t11
     $f5_t10 = Cast $f5_u12
-    $f5_m13 = CmpEq $f5_t6 $f5_t10
+    $f5_m13 = CmpEq %b $f5_t10
     $f5_m14 = MaskNot $f5_m13
     If $f5_m14
       # return 0
@@ -2281,8 +2283,6 @@ local %end = 1
 local %colon = 2
 local %i = 3
 local %b = 4
-local %sc0 = 5
-local %sc1 = 6
 
 # colon = _find(off, end, 58)
 %colon = Call 10(%off, %end, 58)  # _find
@@ -2300,43 +2300,42 @@ If $f28_m4
   # return -1
   Return -1
 End
-# i = colon + 1
+# i = colon + 1; inner scan matches canonical Form S (< 32 or == 127)
 %i = Add %colon 1
-# while i < end:
 Block
   Loop proof=1
-    $f28_m5 = CmpLt %i %end
-    $f28_m6 = MaskNot $f28_m5
-    BrIf $f28_m6 1
-    # b = byte(i)
-    $f28_u7 = RegionLoad u8x1 0 %i
-    %b = Cast $f28_u7
-    # if (b < 32 and b != 9) or b == 127:
-    %sc0 = 1
-    %sc1 = 0
-    $f28_m10 = CmpLt %b 32
-    If $f28_m10
-      $f28_m11 = CmpEq %b 9
-      $f28_m12 = MaskNot $f28_m11
-      If $f28_m12
-        %sc1 = 1
+    $f28_om = CmpLt %i %end
+    $f28_on = MaskNot $f28_om
+    BrIf $f28_on 1
+    Block
+      Loop proof=1
+        $f28_m5 = CmpLt %i %end
+        $f28_m6 = MaskNot $f28_m5
+        BrIf $f28_m6 1
+        $f28_u7 = RegionLoad u8x1 0 %i
+        $f28_c = Cast $f28_u7
+        $f28_lt = CmpLt $f28_c 32
+        If $f28_lt
+          Br 2
+        End
+        $f28_del = CmpEq $f28_c 127
+        If $f28_del
+          Br 2
+        End
+        %i = Add %i 1
+        Br 0
       End
     End
-    $f28_m13 = CmpEq %sc1 1
-    $f28_m14 = MaskNot $f28_m13
-    If $f28_m14
-      $f28_m15 = CmpEq %b 127
-      $f28_m16 = MaskNot $f28_m15
-      If $f28_m16
-        %sc0 = 0
-      End
-    End
-    $f28_m17 = CmpEq %sc0 1
-    If $f28_m17
-      # return -1
+    $f28_more = CmpLt %i %end
+    $f28_done = MaskNot $f28_more
+    BrIf $f28_done 1
+    $f28_u8 = RegionLoad u8x1 0 %i
+    %b = Cast $f28_u8
+    $f28_tab = CmpEq %b 9
+    $f28_bad = MaskNot $f28_tab
+    If $f28_bad
       Return -1
     End
-    # i = i + 1
     %i = Add %i 1
     Br 0
   End
@@ -2702,7 +2701,9 @@ local %i = 3
 local %line = 4
 local %first = 5
 local %b = 6
-local %prev = 7
+local %p = 7
+local %pend = 8
+local %lim = 9
 
 # rx = _get(ctx, F_RX)
 $f32_t1 = Add %ctx 8
@@ -2719,95 +2720,141 @@ $f32_t4 = Add %ctx 12
 # first = _get(ctx, F_FIRST)
 $f32_t5 = Add %ctx 13
 %first = RegionLoad i64x1 1 $f32_t5
-# while i < avail:
-Block
-  Loop proof=1
-    $f32_m6 = CmpLt %i %avail
-    $f32_m7 = MaskNot $f32_m6
-    BrIf $f32_m7 1
-    # if i >= HEAD_MAX:
-    $f32_m8 = CmpLt %i 16384
-    $f32_m9 = MaskNot $f32_m8
-    If $f32_m9
-      # if line == first:
-      $f32_m10 = CmpEq %line %first
-      If $f32_m10
-        # return -414
-        Return -414
-      End
-      # return -431
-      Return -431
-    End
-    # b = byte(rx + i)
-    $f32_t11 = Add %rx %i
-    $f32_u12 = RegionLoad u8x1 0 $f32_t11
-    %b = Cast $f32_u12
-    # if b == 0:
-    $f32_m13 = CmpEq %b 0
-    If $f32_m13
-      # return -400
-      Return -400
-    End
-    # prev = 0
-    %prev = 0
-    # if i > 0:
-    $f32_m14 = CmpGt %i 0
-    If $f32_m14
-      # prev = byte(rx + i - 1)
-      $f32_t16 = Add %rx %i
-      $f32_t15 = Sub $f32_t16 1
-      $f32_u17 = RegionLoad u8x1 0 $f32_t15
-      %prev = Cast $f32_u17
-    End
-    # if b == 10:
-    $f32_m18 = CmpEq %b 10
-    If $f32_m18
-      # if prev != 13:
-      $f32_m19 = CmpEq %prev 13
-      $f32_m20 = MaskNot $f32_m19
-      If $f32_m20
-        # return -400
+# Clamp scan window to HEAD_MAX (16384); excess is checked after the loop.
+%lim = %avail
+$f32_over = CmpGt %lim 16384
+If $f32_over
+  %lim = 16384
+End
+%p = Add %rx %i
+%pend = Add %rx %lim
+# Handle split CRLF when the previous feed ended on CR (13).
+$f32_has1 = CmpLt %p %pend
+If $f32_has1
+  $f32_gt0 = CmpGt %i 0
+  If $f32_gt0
+    $f32_pm1 = Sub %p 1
+    $f32_pu = RegionLoad u8x1 0 $f32_pm1
+    $f32_pv = Cast $f32_pu
+    $f32_wcr = CmpEq $f32_pv 13
+    If $f32_wcr
+      $f32_cu = RegionLoad u8x1 0 %p
+      $f32_cv = Cast $f32_cu
+      $f32_islf = CmpEq $f32_cv 10
+      $f32_nolf = MaskNot $f32_islf
+      If $f32_nolf
         Return -400
       End
-      # if i - 1 == line:
-      $f32_t21 = Sub %i 1
-      $f32_m22 = CmpEq $f32_t21 %line
-      If $f32_m22
-        # if line == 0:
-        $f32_m23 = CmpEq %line 0
-        If $f32_m23
-          # first = 2
+      $f32_im1 = Sub %i 1
+      $f32_emp = CmpEq $f32_im1 %line
+      If $f32_emp
+        $f32_l0 = CmpEq %line 0
+        If $f32_l0
           %first = 2
-          # _set(ctx, F_FIRST, first)
-          $f32_t24 = Add %ctx 13
-          RegionStore i64x1 1 $f32_t24 %first
+          $f32_f13 = Add %ctx 13
+          RegionStore i64x1 1 $f32_f13 %first
         Else
-          # _set(ctx, F_HEADEND, i + 1)
-          $f32_t25 = Add %ctx 14
-          $f32_t26 = Add %i 1
-          RegionStore i64x1 1 $f32_t25 $f32_t26
-          # _set(ctx, F_SCAN, i + 1)
-          $f32_t27 = Add %ctx 11
-          $f32_t28 = Add %i 1
-          RegionStore i64x1 1 $f32_t27 $f32_t28
-          # return 1
+          $f32_ei = Add %i 1
+          $f32_f14 = Add %ctx 14
+          RegionStore i64x1 1 $f32_f14 $f32_ei
+          $f32_f11 = Add %ctx 11
+          RegionStore i64x1 1 $f32_f11 $f32_ei
           Return 1
         End
       End
-      # line = i + 1
       %line = Add %i 1
-    Else
-      # elif prev == 13:
-      $f32_m29 = CmpEq %prev 13
-      If $f32_m29
-        # return -400
-        Return -400
+      %p = Add %p 1
+    End
+  End
+End
+# Invariant: byte before %p (when %p > %rx) is never CR (13).
+# Inner scan matches canonical Form S (== 0, == 10, == 13).
+Block
+  Loop proof=1
+    $f32_m6 = CmpLt %p %pend
+    $f32_m7 = MaskNot $f32_m6
+    BrIf $f32_m7 1
+    Block
+      Loop proof=1
+        $f32_sm = CmpLt %p %pend
+        $f32_sn = MaskNot $f32_sm
+        BrIf $f32_sn 1
+        $f32_u12 = RegionLoad u8x1 0 %p
+        $f32_c = Cast $f32_u12
+        $f32_q0 = CmpEq $f32_c 0
+        If $f32_q0
+          Br 2
+        End
+        $f32_q1 = CmpEq $f32_c 10
+        If $f32_q1
+          Br 2
+        End
+        $f32_q2 = CmpEq $f32_c 13
+        If $f32_q2
+          Br 2
+        End
+        %p = Add %p 1
+        Br 0
       End
     End
-    # i = i + 1
-    %i = Add %i 1
+    $f32_rem = CmpLt %p %pend
+    $f32_end = MaskNot $f32_rem
+    BrIf $f32_end 1
+    $f32_ub = RegionLoad u8x1 0 %p
+    %b = Cast $f32_ub
+    $f32_is0 = CmpEq %b 0
+    If $f32_is0
+      Return -400
+    End
+    $f32_is10 = CmpEq %b 10
+    If $f32_is10
+      Return -400
+    End
+    # %b == 13 (CR)
+    $f32_p1 = Add %p 1
+    $f32_has2 = CmpLt $f32_p1 %pend
+    $f32_no2 = MaskNot $f32_has2
+    If $f32_no2
+      %p = $f32_p1
+      Br 2
+    End
+    $f32_u2 = RegionLoad u8x1 0 $f32_p1
+    $f32_b2 = Cast $f32_u2
+    $f32_lf = CmpEq $f32_b2 10
+    $f32_badcr = MaskNot $f32_lf
+    If $f32_badcr
+      Return -400
+    End
+    $f32_cr_i = Sub %p %rx
+    $f32_m22 = CmpEq $f32_cr_i %line
+    If $f32_m22
+      $f32_m23 = CmpEq %line 0
+      If $f32_m23
+        %first = 2
+        $f32_t24 = Add %ctx 13
+        RegionStore i64x1 1 $f32_t24 %first
+      Else
+        $f32_he = Add $f32_cr_i 2
+        $f32_t25 = Add %ctx 14
+        RegionStore i64x1 1 $f32_t25 $f32_he
+        $f32_t27 = Add %ctx 11
+        RegionStore i64x1 1 $f32_t27 $f32_he
+        Return 1
+      End
+    End
+    %line = Add $f32_cr_i 2
+    %p = Add %p 2
     Br 0
   End
+End
+%i = Sub %p %rx
+$f32_more = CmpLt %i %avail
+If $f32_more
+  $f32_m10 = CmpEq %line %first
+  If $f32_m10
+    Return -414
+  End
+  Return -431
 End
 # _set(ctx, F_SCAN, i)
 $f32_t30 = Add %ctx 11
@@ -3853,19 +3900,17 @@ Block
             If $f47_m20
               # for k in range(u):
               %k = 0
+              $f47_t24 = Add %dst %out
               Block
                 Loop proof=1
                   $f47_m21 = CmpLt %k %u
                   $f47_m22 = MaskNot $f47_m21
                   BrIf $f47_m22 1
                   # setbyte(dst + out + k, byte(i + k))
-                  $f47_t24 = Add %dst %out
                   $f47_t23 = Add $f47_t24 %k
                   $f47_t26 = Add %i %k
                   $f47_u27 = RegionLoad u8x1 0 $f47_t26
-                  $f47_t25 = Cast $f47_u27
-                  $f47_b28 = Cast u8x1 $f47_t25
-                  RegionStore u8x1 0 $f47_t23 $f47_b28
+                  RegionStore u8x1 0 $f47_t23 $f47_u27
                   %k = Add %k 1
                   Br 0
                 End
@@ -3933,18 +3978,14 @@ Block
                   $f47_t56 = ShrU %b 4
                   $f47_t55 = Add 604 $f47_t56
                   $f47_u57 = ConstDataLoad u8x1 0 $f47_t55
-                  $f47_t54 = Cast $f47_u57
-                  $f47_b58 = Cast u8x1 $f47_t54
-                  RegionStore u8x1 0 $f47_t52 $f47_b58
+                  RegionStore u8x1 0 $f47_t52 $f47_u57
                   # setbyte(dst + out + 5, cbyte(OFF(S_HEXD) + (b & 15)))
                   $f47_t60 = Add %dst %out
                   $f47_t59 = Add $f47_t60 5
                   $f47_t63 = BitAnd %b 15
                   $f47_t62 = Add 604 $f47_t63
                   $f47_u64 = ConstDataLoad u8x1 0 $f47_t62
-                  $f47_t61 = Cast $f47_u64
-                  $f47_b65 = Cast u8x1 $f47_t61
-                  RegionStore u8x1 0 $f47_t59 $f47_b65
+                  RegionStore u8x1 0 $f47_t59 $f47_u64
                 End
                 # out = out + 6
                 %out = Add %out 6
@@ -3981,7 +4022,74 @@ local %src = 1
 local %n = 2
 local %esc = 3
 local %at = 4
+local %i = 5
+local %end = 6
+local %lim = 7
 
+# Fast path: canonical Form S scan for printable ASCII needing no JSON escape
+# (< 32, == 34, == 92, > 126). Clean strings copy directly via Form C _copy().
+%i = %src
+%end = Add %src %n
+Block
+  Loop proof=1
+    $f48_om = CmpLt %i %end
+    $f48_on = MaskNot $f48_om
+    BrIf $f48_on 1
+    %lim = Add %i 65536
+    $f48_gt = CmpGt %lim %end
+    If $f48_gt
+      %lim = %end
+    End
+    Block
+      Loop proof=1
+        $f48_im = CmpLt %i %lim
+        $f48_in = MaskNot $f48_im
+        BrIf $f48_in 1
+        $f48_u = RegionLoad u8x1 0 %i
+        $f48_c = Cast $f48_u
+        $f48_q0 = CmpLt $f48_c 32
+        If $f48_q0
+          Br 2
+        End
+        $f48_q1 = CmpEq $f48_c 34
+        If $f48_q1
+          Br 2
+        End
+        $f48_q2 = CmpEq $f48_c 92
+        If $f48_q2
+          Br 2
+        End
+        $f48_q3 = CmpGt $f48_c 126
+        If $f48_q3
+          Br 2
+        End
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f48_hit = CmpLt %i %lim
+    If $f48_hit
+      Br 2
+    End
+    Br 0
+  End
+End
+$f48_clean = CmpEq %i %end
+If $f48_clean
+  $f48_rlen = Add %n 2
+  %at = Call 42(%ctx, $f48_rlen)  # _room
+  $f48_bad = CmpLt %at 0
+  If $f48_bad
+    Return -1
+  End
+  $f48_q = Cast u8x1 34
+  RegionStore u8x1 0 %at $f48_q
+  $f48_dst = Add %at 1
+  _ = Call 3($f48_dst, %src, %n)  # _copy
+  $f48_endq = Add $f48_dst %n
+  RegionStore u8x1 0 $f48_endq $f48_q
+  Return 0
+End
 # esc = _escape(src, n, -1)
 %esc = Call 47(%src, %n, -1)  # _escape
 # at = _room(ctx, esc + 2)
@@ -5170,9 +5278,7 @@ If $f67_m13
       $f67_t31 = Add %dst %out
       $f67_t33 = Add %digits %j
       $f67_u34 = RegionLoad u8x1 0 $f67_t33
-      $f67_t32 = Cast $f67_u34
-      $f67_b35 = Cast u8x1 $f67_t32
-      RegionStore u8x1 0 $f67_t31 $f67_b35
+      RegionStore u8x1 0 $f67_t31 $f67_u34
       # out = out + 1
       %out = Add %out 1
       %j = Add %j 1
@@ -5222,9 +5328,7 @@ Block
     $f67_t45 = Add %dst %out
     $f67_t47 = Add %digits %j
     $f67_u48 = RegionLoad u8x1 0 $f67_t47
-    $f67_t46 = Cast $f67_u48
-    $f67_b49 = Cast u8x1 $f67_t46
-    RegionStore u8x1 0 $f67_t45 $f67_b49
+    RegionStore u8x1 0 $f67_t45 $f67_u48
     # out = out + 1
     %out = Add %out 1
     %j = Add %j 1
@@ -6063,9 +6167,7 @@ Block
     $f79_t28 = Add %at %i
     $f79_t30 = Add %xsrc %i
     $f79_u31 = RegionLoad u8x1 0 $f79_t30
-    $f79_t29 = Cast $f79_u31
-    $f79_b32 = Cast u8x1 $f79_t29
-    RegionStore u8x1 0 $f79_t28 $f79_b32
+    RegionStore u8x1 0 $f79_t28 $f79_u31
     # i = i - 1
     %i = Sub %i 1
     Br 0
@@ -6998,9 +7100,7 @@ Block
         $f98_t34 = Add %moved %i
         $f98_t36 = Add %start %i
         $f98_u37 = RegionLoad u8x1 0 $f98_t36
-        $f98_t35 = Cast $f98_u37
-        $f98_b38 = Cast u8x1 $f98_t35
-        RegionStore u8x1 0 $f98_t34 $f98_b38
+        RegionStore u8x1 0 $f98_t34 $f98_u37
         # i = i - 1
         %i = Sub %i 1
         Br 0
