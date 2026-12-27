@@ -44,10 +44,17 @@ def test_top_level_usage(enzy):
         check(USAGE_PREFIX in done.stdout, f"{flag}: want {USAGE_PREFIX!r} in stdout, got {done.stdout!r}")
         check(done.stderr == "", f"{flag}: expected empty stderr, got {done.stderr!r}")
 
-    for argv in ([], ["bogus"], ["sq"], ["sqlx"]):
+    for argv in (["sql", "-h"], ["sql", "--help"], ["sql", "--engine", "sqlite", "-h"]):
+        done = subprocess.run([enzy, *argv], cwd=ROOT, capture_output=True, text=True)
+        check(done.returncode == 0, f"{argv}: want exit 0, got {done.returncode} stderr={done.stderr!r}")
+        check("usage: enzy sql " in done.stdout, f"{argv}: want 'usage: enzy sql ' in stdout, got {done.stdout!r}")
+        check(done.stderr == "", f"{argv}: expected empty stderr, got {done.stderr!r}")
+
+    for argv in ([], ["bogus"], ["sq"], ["sqlx"], ["sql", "--bogus", "-h"]):
         done = subprocess.run([enzy, *argv], cwd=ROOT, capture_output=True, text=True)
         check(done.returncode == 2, f"{argv}: want exit 2, got {done.returncode} stdout={done.stdout!r}")
-        check(USAGE_PREFIX in done.stderr, f"{argv}: want {USAGE_PREFIX!r} in stderr, got {done.stderr!r}")
+        expected_usage = "usage: enzy sql " if argv and argv[0] == "sql" else USAGE_PREFIX
+        check(expected_usage in done.stderr, f"{argv}: want {expected_usage!r} in stderr, got {done.stderr!r}")
         check(done.stdout == "", f"{argv}: expected empty stdout, got {done.stdout!r}")
 
 
