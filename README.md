@@ -100,9 +100,9 @@ Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`
 | Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 167.92 ms | 98,322 rps (`p99 1.15 ms`) | 56,456 rps (`p99 1.77 ms`) | 31,237 rps (`p99 3.34 ms`) |
 | Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 16.58 ms | 63,259 rps (`p99 2.29 ms`) | 33,193 rps (`p99 2.96 ms`) | 20,056 rps (`p99 5.40 ms`) |
 
-## Status (v0.1.0) & Documentation
+## Status (v0.1.1) & Documentation
 
-Enzy `v0.1.0` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `enzy_reactor`), the unified `enzy <gen|build|sql>` CLI with OpenAPI 3.1.0 / Scalar output, and offline typed SQL for SQLite and PostgreSQL. Database calls in v0.1 are synchronous — see `docs/SQL.md` for timeout and reactor deadline guidance.
+Enzy `v0.1.1` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `enzy_reactor`), the unified `enzy <gen|build|sql>` CLI with OpenAPI 3.1.0 / Scalar output, and offline typed SQL for SQLite and PostgreSQL. Database calls in v0.1 are synchronous — see `docs/SQL.md` for timeout and reactor deadline guidance.
 
 - [Runtime Interface (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [CLI Reference (`docs/CLI.md`)](./docs/CLI.md)

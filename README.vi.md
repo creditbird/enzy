@@ -100,9 +100,9 @@ UPDATE authors SET active = $2 WHERE id = $1;
 | Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 167.92 ms | 98,322 rps (`p99 1.15 ms`) | 56,456 rps (`p99 1.77 ms`) | 31,237 rps (`p99 3.34 ms`) |
 | Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 16.58 ms | 63,259 rps (`p99 2.29 ms`) | 33,193 rps (`p99 2.96 ms`) | 20,056 rps (`p99 5.40 ms`) |
 
-## Trạng thái v0.1.0 & Tài liệu
+## Trạng thái v0.1.1 & Tài liệu
 
-Enzy `v0.1.0` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `enzy_auth`, `enzy_reactor`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm xuất OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB ở v0.1 chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
+Enzy `v0.1.1` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `enzy_auth`, `enzy_reactor`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm xuất OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB ở v0.1 chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
 
 - [Giao diện Runtime (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [Tài liệu dòng lệnh CLI (`docs/CLI.md`)](./docs/CLI.md)

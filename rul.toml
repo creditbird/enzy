@@ -1,7 +1,7 @@
 # Enzy — Pure Rul (.rul / .rl, v1.3.3+) Project Manifest
 [project]
 name = "enzy"
-version = "0.1.0"
+version = "0.1.1"
 entry = "src/cli/enzy_cli.rul"
 binary_out = "build/enzy.rl"
 native_out = "build/enzy"
