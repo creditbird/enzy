@@ -5582,8 +5582,9 @@ Func enzy_wire::reset
 local %ctx = 0
 local %rx_off = 1
 local %off = 2
-local %cap = 3
-local %i = 4
+local %c = 3
+local %cap = 4
+local %i = 5
 
 # off = rx_off
 %off = %rx_off
@@ -5593,39 +5594,60 @@ If $f75_m1
   # off = 0
   %off = 0
 End
-# cap = FAST_RX
-%cap = 6144
-# if _get(ctx, F_RXB) != 0:
+# if _get(ctx, F_RXB) == 0:
 $f75_t3 = Add %ctx 252
 $f75_t2 = RegionLoad i64x1 1 $f75_t3
 $f75_m4 = CmpEq $f75_t2 0
-$f75_m5 = MaskNot $f75_m4
-If $f75_m5
+If $f75_m4
+  # c = _get(ctx, F_CELL)
+  $f75_t5 = Add %ctx 251
+  %c = RegionLoad i64x1 1 $f75_t5
+  # if c != 0:
+  $f75_m6 = CmpEq %c 0
+  $f75_m7 = MaskNot $f75_m6
+  If $f75_m7
+    # setmeta(G_POOL + c - 1, 0)
+    $f75_t9 = Add 40960 %c
+    $f75_t8 = Sub $f75_t9 1
+    RegionStore i64x1 1 $f75_t8 0
+    # _set(ctx, F_CELL, 0)
+    $f75_t10 = Add %ctx 251
+    RegionStore i64x1 1 $f75_t10 0
+  End
+End
+# cap = FAST_RX
+%cap = 6144
+# if _get(ctx, F_RXB) != 0:
+$f75_t12 = Add %ctx 252
+$f75_t11 = RegionLoad i64x1 1 $f75_t12
+$f75_m13 = CmpEq $f75_t11 0
+$f75_m14 = MaskNot $f75_m13
+If $f75_m14
   # cap = REQ_CAP
   %cap = 524288
 End
 # if off > cap:
-$f75_m6 = CmpGt %off %cap
-If $f75_m6
+$f75_m15 = CmpGt %off %cap
+If $f75_m15
   # off = cap
   %off = %cap
 End
 # _set(ctx, F_DECB, 0)
-$f75_t7 = Add %ctx 253
-RegionStore i64x1 1 $f75_t7 0
+$f75_t16 = Add %ctx 253
+RegionStore i64x1 1 $f75_t16 0
 # _set(ctx, F_TXB, 0)
-$f75_t8 = Add %ctx 254
-RegionStore i64x1 1 $f75_t8 0
+$f75_t17 = Add %ctx 254
+RegionStore i64x1 1 $f75_t17 0
 # for i in range(F_KNOWN):
 %i = 0
 Block
   Loop proof=1
-    $f75_m9 = CmpLt %i 32
-    $f75_m10 = MaskNot $f75_m9
-    BrIf $f75_m10 1
+    $f75_m18 = CmpLt %i 32
+    $f75_m19 = MaskNot $f75_m18
+    BrIf $f75_m19 1
     # _set(ctx, i, 0)
-    $f75_t11 = Add %ctx %i
-    RegionStore i64x1 1 $f75_t11 0
+    $f75_t20 = Add %ctx %i
+    RegionStore i64x1 1 $f75_t20 0
     %i = Add %i 1
     Br 0
   End
@@ -5634,37 +5656,37 @@ End
 %i = 0
 Block
   Loop proof=1
-    $f75_m12 = CmpLt %i 8
-    $f75_m13 = MaskNot $f75_m12
-    BrIf $f75_m13 1
+    $f75_m21 = CmpLt %i 8
+    $f75_m22 = MaskNot $f75_m21
+    BrIf $f75_m22 1
     # _set(ctx, F_KNOWN + i, -1)
-    $f75_t15 = Add 32 %i
-    $f75_t14 = Add %ctx $f75_t15
-    RegionStore i64x1 1 $f75_t14 -1
+    $f75_t24 = Add 32 %i
+    $f75_t23 = Add %ctx $f75_t24
+    RegionStore i64x1 1 $f75_t23 -1
     %i = Add %i 1
     Br 0
   End
 End
 # _set(ctx, F_TE, 0)
-$f75_t16 = Add %ctx 248
-RegionStore i64x1 1 $f75_t16 0
+$f75_t25 = Add %ctx 248
+RegionStore i64x1 1 $f75_t25 0
 # _set(ctx, F_CLN, 0)
-$f75_t17 = Add %ctx 249
-RegionStore i64x1 1 $f75_t17 0
+$f75_t26 = Add %ctx 249
+RegionStore i64x1 1 $f75_t26 0
 # _set(ctx, F_TEN, 0)
-$f75_t18 = Add %ctx 250
-RegionStore i64x1 1 $f75_t18 0
+$f75_t27 = Add %ctx 250
+RegionStore i64x1 1 $f75_t27 0
 # _set(ctx, F_RX, _rxb(ctx) + off)
-$f75_t19 = Add %ctx 8
-$f75_t21 = Call 15(%ctx)  # _rxb
-$f75_t20 = Add $f75_t21 %off
-RegionStore i64x1 1 $f75_t19 $f75_t20
+$f75_t28 = Add %ctx 8
+$f75_t30 = Call 15(%ctx)  # _rxb
+$f75_t29 = Add $f75_t30 %off
+RegionStore i64x1 1 $f75_t28 $f75_t29
 # _set(ctx, F_STATUS, 200)
-$f75_t22 = Add %ctx 6
-RegionStore i64x1 1 $f75_t22 200
+$f75_t31 = Add %ctx 6
+RegionStore i64x1 1 $f75_t31 200
 # _set(ctx, F_VER, 11)
-$f75_t23 = Add %ctx 5
-RegionStore i64x1 1 $f75_t23 11
+$f75_t32 = Add %ctx 5
+RegionStore i64x1 1 $f75_t32 11
 # return 0
 Return 0
 End 0

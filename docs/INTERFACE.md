@@ -46,13 +46,14 @@ Every function declares the full region set of its module, `Owned -> Owned`, whe
 | `0 .. 851968` | App static area, written once after `init`: literals, tenant ids, header names |
 | `851968 .. 983040` | Static area of the code that `enzy` generates |
 | `983040 .. 1048576` | Framework scratch, never kept from one call to the next |
-| `1048576 + slot * 1589248`, first 524288 bytes | Request bytes as received; chunked bodies are decoded in place |
-| same slot, next 16384 bytes | Decoded path segments and query values |
-| same slot, next 1048576 bytes | Response: headers up to 4096, then the body |
+| `1048576 + slot * 16384`, first 6144 bytes | Fast-slot request bytes as received (`slot` in `0..128`, 2 MiB total); chunked bodies are decoded in place |
+| same fast slot, next 2048 bytes | Fast-slot decoded path segments and query values |
+| same fast slot, next 8192 bytes | Fast-slot response: headers up to 4096, body up to 4096 |
+| `3145728 + cell * 1589248` (`cell` in `0..126`) | Pooled large cell, claimed on demand when a request exceeds its fast slot: 524288 bytes request, 16384 bytes decoded text, 1048576 bytes response (headers up to 4096, body up to 1044480) |
 
-Everything a request owns lives in its slot, so its spans stay valid until `queue_response`, also after `defer`.
+Everything a request owns lives in its fast slot or pooled large cell, so its spans stay valid until `queue_response`, also after `defer`. When all 126 large cells are in use, a request that tries to outgrow its fast slot is answered with 503 (`Retry-After: 1`); requests that fit in their fast slot (including `/health` and `/ready`) are unaffected.
 
-Pages are committed on first use. The reactor hands out the lowest free slot first, so an idle server stays small.
+Pages are committed on first use. The reactor hands out the lowest free slot first and keeps ordinary traffic inside the 2 MiB fast-slot tier, so peak resident memory stays small even at high concurrency.
 
 Fields an app may read with `RegionLoad` from `enzy.meta` at `ctx + n`; everything else in the block is private:
 
@@ -89,8 +90,9 @@ The framework does not use `Host`: it only answers 400 when the value holds a by
 | `init()` | 0 | Creates `enzy.buf` and `enzy.meta` and loads defaults. Must run before any other call and before the app writes to its static area. |
 | `config(opt, value)` | 0 / -1 | `1` max body bytes (default and ceiling 507904). |
 | `tick(now_s)` | 0 | Reactor only. Refreshes the `Date` header, which is rebuilt once per second. |
-| `reset(ctx, rx_off)` | 0 | Reactor only. Starts a new request at `rx_off`, counted from the start of the slot. |
-| `feed(ctx, n)` | code | Reactor only. `n` new bytes were appended after the ones already seen. `0` need more, `1` request complete, `2` headers complete, no body byte has arrived and an HTTP/1.1 client waits for `100 Continue` (returned once), negative: `-status` to answer with before closing. A request that started at offset 0 of the slot and filled its 524288 bytes without being complete gets `-413`; one that started later gets `0`, and the reactor moves it to the front before reading more. The bytes of an incomplete request are never rewritten, so after the move `reset` and `feed` can read them again. |
+| `reset(ctx, rx_off)` | 0 | Reactor only. Starts a new request at `rx_off`, counted from the start of the active receive buffer (fast slot or promoted large cell). Releases a large cell held only for decoded/response data when the receive buffer is still in the fast slot. |
+| `feed(ctx, n)` | code | Reactor only. `n` new bytes were appended after the ones already seen. `0` need more, `1` request complete, `2` headers complete, no body byte has arrived and an HTTP/1.1 client waits for `100 Continue` (returned once), negative: `-status` to answer with before closing. When a request outgrows the 6144-byte fast receive buffer, `feed` promotes it to a pooled 524288-byte receive buffer and re-parses from offset 0 (`-503` if the pool is empty). A request that started at offset 0 of the large cell and filled its 524288 bytes without being complete gets `-413`; one that started later gets `0`, and the reactor moves it to the front before reading more. The bytes of an incomplete request are never rewritten, so after the move `reset` and `feed` can read them again. |
+| `release(ctx)` | 0 | Reactor only. Returns any pooled large cell held by the slot and resets its receive, decoded, and response buffer pointers to the fast slot. |
 | `consumed(ctx)` | bytes | Reactor only. Raw bytes used by the completed request; the next pipelined request starts there. |
 | `interim()` | span | Reactor only. The bytes `HTTP/1.1 100 Continue\r\n\r\n`. |
 | `finish(ctx)` | span | Reactor only. Back-fills status line, headers and `Content-Length`; returns everything to send. |
@@ -111,7 +113,7 @@ The framework does not use `Host`: it only answers 400 when the value holds a by
 | `w_f64(ctx, value:f64)` | 0 / -1 | Appends the shortest JSON number that reads back to the same f64, in plain or exponent form (`1000` is written `1e3`). Negative zero stays `-0.0`. NaN and infinities become `null`. |
 | `w_bool(ctx, value)` | 0 / -1 | Appends `true` or `false`. |
 | `w_null(ctx)` | 0 / -1 | Appends `null`. |
-| `tx_reserve(ctx, n)` | off / -1 | Reserves `n` body bytes and returns their offset, so an app can copy straight from its own region. |
+| `tx_reserve(ctx, n)` | off / -1 | Reserves `n` body bytes and returns their offset, so an app can copy straight from its own region. Write into the returned range before calling another response writer, as a later write that crosses the 4096-byte fast-slot body limit moves the response into a pooled large cell. |
 | `tx_escape(ctx, n)` | 0 / -1 | Turns the last `n` body bytes into a quoted, escaped JSON string in place. |
 | `fail(ctx, status)` | 0 | Replaces the response with the standard error envelope for `status`. |
 | `fail_with(ctx, status, code, message)` | 0 | Same envelope with an app-chosen code and message. |
