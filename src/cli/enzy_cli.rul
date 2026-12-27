@@ -9,46 +9,59 @@ default fg=1 pol=simd
 import region gen.text 0
 import region gen.out 1
 import region gen.tab 2
-export region cli.arg 3
+import region openapi.src 3
+import region openapi.out 4
+import region openapi.pool 5
+import region openapi.meta 6
+export region cli.arg 7
 
 import func enzy_gen::run 0
-export func enzy_cli::main 1
+import func enzy_build::run 1
+export func enzy_cli::main 2
 
-const ARG_BYTES = 64
+const ARG_BYTES = 128
 
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
 proof auto rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
 proof auto rule=region_decl target=1 lo=0 hi=4194304 witness=u8:plain
 proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
-proof auto rule=region_decl target=3 lo=0 hi=ARG_BYTES witness=u8:plain
+proof auto rule=region_decl target=3 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=4 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=5 lo=0 hi=524288 witness=u8:plain
+proof auto rule=region_decl target=6 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=7 lo=0 hi=ARG_BYTES witness=u8:plain
 
 proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=1 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=2 lo=0 hi=0 witness=i64
 
-func_region_effect func=0 slots=0..=2 pre=owned post=owned
-func_region_effect func=1 slots=0..=3 pre=owned post=owned
+func_region_effect func=0 slots=0..=6 pre=owned post=owned
+func_region_effect func=1 slots=0..=6 pre=owned post=owned
+func_region_effect func=2 slots=0..=7 pre=owned post=owned
 
 data seg 0 {
-  USAGE = "usage: enzy gen [--listen IPV4:PORT] [--out DIR] FILE.rul...\n"
+  USAGE = "usage: enzy <gen|build> [options] FILE.rul...\n"
 }
 
 Func enzy_cli::main
 local %i = 0
-local %code = 1
-RegionNew u8x1 3 ARG_BYTES
+local %fd = 1
+local %code = 2
+RegionNew u8x1 7 ARG_BYTES
+%fd = 2
 %code = 2
 $argc = SysArgc i64x1 a=0 b=0
 $some = CmpGt $argc 0
 If $some
   $z = ConstI64 0
   $max = ConstI64 ARG_BYTES
-  $n = SysArgv $z 3 $z $max
-  # the subcommand is exactly "gen"
+  $n = SysArgv $z 7 $z $max
+  # subcommand "gen"
   $len3 = CmpEq $n 3
   If $len3
-    $c0 = RegionLoad u8x1 3 0
-    $c1 = RegionLoad u8x1 3 1
-    $c2 = RegionLoad u8x1 3 2
+    $c0 = RegionLoad u8x1 7 0
+    $c1 = RegionLoad u8x1 7 1
+    $c2 = RegionLoad u8x1 7 2
     $w0 = Cast $c0
     $w1 = Cast $c1
     $w2 = Cast $c2
@@ -59,12 +72,83 @@ If $some
     $gen = MaskAnd $ge $m
     If $gen
       $r = Call enzy_gen::run(1)
-      %code = $r
       _ = SysExit $r
     End
   End
+  # subcommand "build"
+  $len5 = CmpEq $n 5
+  If $len5
+    $b0 = RegionLoad u8x1 7 0
+    $b1 = RegionLoad u8x1 7 1
+    $b2 = RegionLoad u8x1 7 2
+    $b3 = RegionLoad u8x1 7 3
+    $b4 = RegionLoad u8x1 7 4
+    $bw0 = Cast $b0
+    $bw1 = Cast $b1
+    $bw2 = Cast $b2
+    $bw3 = Cast $b3
+    $bw4 = Cast $b4
+    $mb = CmpEq $bw0 98
+    $mu = CmpEq $bw1 117
+    $mi = CmpEq $bw2 105
+    $ml = CmpEq $bw3 108
+    $md = CmpEq $bw4 100
+    $m01 = MaskAnd $mb $mu
+    $m23 = MaskAnd $mi $ml
+    $m0123 = MaskAnd $m01 $m23
+    $bld = MaskAnd $m0123 $md
+    If $bld
+      $rb = Call enzy_build::run(1)
+      _ = SysExit $rb
+    End
+  End
+  # "-h"
+  $len2 = CmpEq $n 2
+  If $len2
+    $h0 = RegionLoad u8x1 7 0
+    $h1 = RegionLoad u8x1 7 1
+    $hw0 = Cast $h0
+    $hw1 = Cast $h1
+    $hd = CmpEq $hw0 45
+    $hh = CmpEq $hw1 104
+    $ish = MaskAnd $hd $hh
+    If $ish
+      %fd = 1
+      %code = 0
+    End
+  End
+  # "--help"
+  $len6 = CmpEq $n 6
+  If $len6
+    $p0 = RegionLoad u8x1 7 0
+    $p1 = RegionLoad u8x1 7 1
+    $p2 = RegionLoad u8x1 7 2
+    $p3 = RegionLoad u8x1 7 3
+    $p4 = RegionLoad u8x1 7 4
+    $p5 = RegionLoad u8x1 7 5
+    $pw0 = Cast $p0
+    $pw1 = Cast $p1
+    $pw2 = Cast $p2
+    $pw3 = Cast $p3
+    $pw4 = Cast $p4
+    $pw5 = Cast $p5
+    $q0 = CmpEq $pw0 45
+    $q1 = CmpEq $pw1 45
+    $q2 = CmpEq $pw2 104
+    $q3 = CmpEq $pw3 101
+    $q4 = CmpEq $pw4 108
+    $q5 = CmpEq $pw5 112
+    $q01 = MaskAnd $q0 $q1
+    $q23 = MaskAnd $q2 $q3
+    $q45 = MaskAnd $q4 $q5
+    $q03 = MaskAnd $q01 $q23
+    $ishelp = MaskAnd $q03 $q45
+    If $ishelp
+      %fd = 1
+      %code = 0
+    End
+  End
 End
-# unknown or missing subcommand
 %i = 0
 Block
   Loop proof=1
@@ -72,16 +156,16 @@ Block
     $stop = MaskNot $more
     BrIf $stop 1
     $b = ConstDataLoad u8x1 0 %i
-    RegionStore u8x1 3 %i $b
+    RegionStore u8x1 7 %i $b
     %i = Add %i 1
     Br 0
   End
 End
-$fd = ConstI64 2
+$wfd = Add %fd 0
 $off = ConstI64 0
 $len = ConstI64 USAGE.len
-$wr = SysWrite i64x1 a=$fd b=3 c=$off d=$len
-$two = ConstI64 2
-_ = SysExit $two
+$wr = SysWrite i64x1 a=$wfd b=7 c=$off d=$len
+$ec = Add %code 0
+_ = SysExit $ec
 Return 2
 End 0
