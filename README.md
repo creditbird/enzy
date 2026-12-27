@@ -20,43 +20,91 @@ Requires [`rul` v1.3.3+](https://github.com/rul-lang/rul) on `PATH`:
 ```bash
 git clone https://github.com/creditbird/enzy.git
 cd enzy
-./scripts/build.sh check
-./scripts/build.sh test-core
+./scripts/build.sh deps          # fetch pinned rul stdlib and rul-ext into build/deps
+./scripts/build.sh all           # check, region budget, test-core, and unified CLI E2E
+./scripts/build.sh test-sockets  # reactor socket tests (plain and --optimize)
+./scripts/build.sh gates         # 5-gate load and tail-latency suite
+```
+
+For real database verification (SQLite and PostgreSQL 18 round-trip, lock-release, and `:one` latency benchmark), run:
+
+```bash
+./scripts/test-sql-db.sh sqlite
+ENZY_PG_CONTAINER=<pg18-container> ./scripts/test-sql-db.sh sqlite postgres
 ```
 
 ## Overview
 
-**Enzy** brings declarative HTTP routing, middleware wiring, OpenAPI 3.1 generation, and offline schema-checked SQL binding to pure **Rul (`.rul` / `.rl`)** without heap reflection, runtime callback traps, or ORM allocations:
+**Enzy** brings declarative HTTP routing, auth/rate-limit middleware wiring, OpenAPI 3.1.0 + Scalar documentation, and offline schema-checked SQL binding to pure **Rul (`.rul` / `.rl`)** without heap reflection, runtime callback traps, or ORM allocations:
 
-1. **Pull-Based Non-Blocking Reactor (`<= 5` total framework regions)**:
-   - `enzy_wire` (`cap 0x0`): HTTP/1.1 framing, `Transfer-Encoding: chunked`, `Expect: 100-continue`, `:param` / query decoding, and UTF-8 JSON writers.
-   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`): Single-reactor `epoll` slab (`448` concurrent keep-alive connections, `128` request slots: `126` general + `2` reserved for `/health` and `/ready`), non-blocking `EPOLLOUT` backpressure, and virtual-FD watermark throttling.
-   - `enzy_auth` (`cap 0x0`): Constant-time Bearer / API-key / HMAC verification, RBAC scope checks, and key/tenant rate limiting.
-2. **Compile-Time Framework Wiring (`enzy` CLI)**:
-   - Scans `# @route`, `# @auth`, `# @body`, and `# @ok` annotations across application `.rul` files and emits an application-owned pull entrypoint (`enzy_entry.gen.rul`), JSON tape validators, and OpenAPI 3.1 / Scalar documentation before `rul link`.
-3. **Offline Typed SQL (`sqlc`-style, zero ORM)**:
-   - Validates `queries.sql` offline against `schema.sql` and generates parameterized `$1..$N` bindings for SQLite (`stdlib/sqlite_stmt`) and pure-Rul PostgreSQL (`rul-ext/pg`), including direct `DB JSON -> HTTP TX` pass-through and aligned `:columnar` SIMD views.
+1. **Pull-Based Non-Blocking Reactor (`5` runtime regions)**:
+   - `enzy_wire` (`cap 0x0`, 2 regions): HTTP/1.1 framing, `Transfer-Encoding: chunked`, `Expect: 100-continue`, `:param` / query decoding, and UTF-8 JSON writers.
+   - `enzy_auth` (`cap 0x0`, 1 region): Constant-time API-key / Bearer / HS256 JWT verification, RBAC scope checks, secret rotation, and sliding-window key/tenant rate limiting.
+   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`, 2 regions): Single-reactor `epoll` slab (`448` concurrent keep-alive connections, `128` request slots: `126` general + `2` reserved for `/health` and `/ready`), non-blocking `EPOLLOUT` backpressure, `defer`/`resume`, optional external `eventfd` wakeup, and virtual-FD watermark throttling.
+2. **Compile-Time Framework Wiring & OpenAPI (`enzy gen`, `enzy build`)**:
+   - Unified pure-Rul CLI (`build/enzy`, `11/64` regions, `cap 0x138`, zero FFI).
+   - Scans `# @schema`, `# @route`, `# @auth`, `# @body`, and lifecycle hooks (`# @init`, `# @idle`, `# @wakeup`, `# @idempotency_begin`, `# @idempotency_end`, `# @audit`) across application `.rul` files.
+   - Emits the application-owned pull entrypoint (`enzy_entry.gen.rul`), optional `stdlib/json_tape` request-body validator (`enzy_schema.gen.rul`), OpenAPI 3.1.0 (`openapi.json`) and Scalar API Reference HTML (`docs.html`) via `rul-ext/openapi`, and a deterministic `build.sh` in topological module order.
+3. **Offline Typed SQL (`enzy sql`, zero ORM)**:
+   - Verifies `queries.sql` offline against `schema.sql` without opening a database and generates parameterized `$1..$N` typed `db::*` functions (`:one`, `:many`, `:exec`) for SQLite (`stdlib/sqlite_stmt`) and pure-Rul PostgreSQL (`rul-ext/pg`).
+   - Uses `1` shared runtime region (`dbrt.st`) and allocates `0` regions per generated query module.
 
 ## Usage Preview
 
-Annotate pure business handlers in `.rul` without writing manual socket loops or offset tables:
+Annotate pure business handlers and schemas in `.rul` without writing manual socket loops or offset tables (see [`examples/orders/orders.rul`](./examples/orders/orders.rul)):
 
 ```text
-# @route POST /api/v1/orders
-# @auth scope="orders:write" idempotent=true
-# @body CreateOrderInput
-# @ok 201 OrderCreated
-export func orders::create ...
+# @schema OrderItem {
+#   sku: string "Product SKU"
+#   qty: integer
+# }
+# @schema CreateOrder {
+#   customer: string "Customer display name"
+#   quantity: integer
+#   urgent: boolean?
+#   items: array<OrderItem>?
+# }
+
+# @route POST /orders
+# @auth scheme="api_key" scope="orders.read orders.write" idempotent=true audit=true
+# @body CreateOrder
+Func orders::create
 ```
 
-*(Note: Enzy `0.1.0` is under active development. Follow open milestones in [GitHub Issues](https://github.com/creditbird/enzy/issues)).*
+Write standard SQL queries checked offline against `schema.sql` (see [`examples/sql/queries.sql`](./examples/sql/queries.sql)):
+
+```sql
+-- name: GetAuthor :one
+SELECT id, name, bio, active FROM authors WHERE id = $1;
+
+-- name: BooksByAuthor :many
+SELECT b.id, b.title, b.price, a.name AS author
+FROM books AS b
+JOIN authors a ON a.id = b.author_id
+WHERE a.name = $1
+ORDER BY b.id;
+
+-- name: SetAuthorActive :exec
+UPDATE authors SET active = $2 WHERE id = $1;
+```
+
+## Status (v0.1.0) & Documentation
+
+Enzy `v0.1.0` ships the full pure-Rul HTTP runtime (`enzy_wire`, `enzy_auth`, `enzy_reactor`), the unified `enzy <gen|build|sql>` CLI with OpenAPI 3.1.0 / Scalar output, and offline typed SQL for SQLite and PostgreSQL. Database calls in v0.1 are synchronous — see `docs/SQL.md` for timeout and reactor deadline guidance.
+
+- [Runtime Interface (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
+- [CLI Reference (`docs/CLI.md`)](./docs/CLI.md)
+- [Typed SQL Reference (`docs/SQL.md`)](./docs/SQL.md)
+- [Sample HTTP Application (`examples/orders/`)](./examples/orders/)
+- [Sample SQL Schema & Queries (`examples/sql/`)](./examples/sql/)
+- [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
 
 <details>
 <summary><strong>Advanced Configuration & Engineering Limits</strong></summary>
 
-- **Static Region Budget**: Rul enforces a hard ceiling of `64` regions per linked `.rl` executable. Enzy caps its runtime footprint at `<= 5` regions so large multi-module applications keep `>= 59` regions for domain state, databases, and cryptography.
-- **Virtual FD Headroom**: Rul's process-owned Virtual FD Table holds `1,024` entries (`3..=1026`). Enzy supports up to `448` concurrent keep-alive connections backed by `128` request slots (`126` general + `2` reserved for `/health` and `/ready`) per process—idle connections hold no request slot, exceeding Cloudflare Tunnel's default `100`-idle-connection pool while leaving ample headroom for database sockets and file descriptors.
-- **Least-Privilege Capabilities**: `enzy_reactor` deliberately omits `CAP_TASK` so single-threaded microservices remain strictly `CAP_NET | CAP_CLOCK | CAP_DIVERGE`; multi-threaded background writers connect via an optional external `eventfd` wakeup handle.
+- **Static Region Budget**: Rul enforces a hard ceiling of `64` regions per linked `.rl` executable. Enzy's HTTP runtime uses `5` regions (`enzy_wire` 2, `enzy_auth` 1, `enzy_reactor` 2), leaving up to `59` regions for application state (or `55` when `# @body` / `enzy_schema::*` links the 4 `json.*` regions). `enzy_gen` tracks up to `63` declared regions (`0..62`) in a 63-bit bitmask, and `enzy_build` enforces the 64-region Rul ceiling. `enzy sql` uses `1` shared runtime region (`dbrt.st`) and `0` regions per generated query module.
+- **Virtual FD Headroom**: Rul's process-owned Virtual FD Table holds `1,024` entries (`3..=1026`). Enzy supports up to `448` concurrent keep-alive connections backed by `128` request slots (`126` general + `2` reserved for `/health` and `/ready`) per process — idle connections hold no request slot, leaving ample headroom for database sockets and file descriptors.
+- **Least-Privilege Capabilities**: `enzy_wire`, `enzy_auth`, and generated `enzy_schema.gen.rul` run at `cap 0x0`; `enzy_reactor` deliberately omits `CAP_TASK` so single-threaded microservices remain strictly `CAP_NET | CAP_CLOCK | CAP_DIVERGE`, with an optional external `eventfd` wakeup handle for background workers.
 
 </details>
 

@@ -1,6 +1,6 @@
 # `enzy` CLI Reference
 
-`enzy` is a 100% pure-Rul command-line tool (`cap 0x138`: `FS_READ|FS_WRITE|STDIO|DIVERGE`, zero FFI) that generates the application entry point, JSON request-body validator, OpenAPI 3.1.0 specification, Scalar documentation page, and deterministic build script from annotated `.rul` application modules.
+`enzy` is a 100% pure-Rul command-line tool (`11/64` regions, `cap 0x138`: `FS_READ|FS_WRITE|STDIO|DIVERGE`, zero FFI) that generates the application entry point, JSON request-body validator, OpenAPI 3.1.0 specification, Scalar documentation page, deterministic build script, and offline schema-checked typed SQL query modules.
 
 Because Rul libraries cannot call back into application functions that touch regions unknown to the library (`RUL-E078`), `enzy gen` inspects your application modules as text and generates `enzy_entry.gen.rul`, which owns the pull event loop and declares the exact region set of every handler and hook.
 
@@ -14,11 +14,11 @@ Because Rul libraries cannot call back into application functions that touch reg
 ## Subcommands
 
 ```text
-enzy <gen|build> [options] FILE.rul...
+enzy <gen|build|sql> [options] ...
 enzy -h | --help
 ```
 
-`enzy` takes an explicit list of `.rul` files as positional arguments (Rul does not enumerate directories or spawn child processes).
+`enzy gen` and `enzy build` take an explicit list of `.rul` files as positional arguments (Rul does not enumerate directories or spawn child processes). `enzy sql` takes `--engine`, `--schema`, `--queries`, and `--out`.
 
 ### `enzy gen`
 
@@ -43,7 +43,15 @@ enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--title T
 
 Runs all `enzy gen` analysis, performs additional link-time checks across the application modules, writes the same generated outputs as `enzy gen`, and writes an executable `build.sh` (mode `0755`) containing the exact `rul link` and `rul build` commands in topological dependency order.
 
-### Flags
+### `enzy sql`
+
+```text
+enzy sql --engine sqlite|postgres --schema schema.sql --queries queries.sql --out db_queries.gen.rul [--buf REGION[:LEN]]
+```
+
+Verifies every statement in `queries.sql` offline against `schema.sql` without opening a database and emits a pure-Rul module exporting typed `db::*` query functions (`:one`, `:many`, `:exec`) for SQLite (`stdlib/sqlite_stmt`) or PostgreSQL (`rul-ext/pg`). Generated query modules allocate `0` regions and share `1` runtime region (`dbrt.st`). See [`docs/SQL.md`](./SQL.md) for SQL grammar, type mapping, generated API, error codes, and reactor deadline guidance.
+
+### Flags (`gen` and `build`)
 
 | Flag | Commands | Default | Meaning |
 |---|---|---|---|
@@ -254,7 +262,8 @@ The generated `build.sh` uses clean environment overrides (`ENZY_ROOT`, `RUL_STD
 | Distinct auth scopes | 63 (`1..128` bytes each) |
 | Schemas / schema fields | 128 schemas / 1,024 fields total |
 | OpenAPI source / output | 1 MiB (`rul-ext/openapi` limit) |
-| Total linked regions | 64 (Rul binary ceiling) |
+| Declared regions in `enzy_gen` | 63 (`0..62` due to the 63-bit non-negative bitmask: 5 runtime regions + up to 58 application regions) |
+| Total linked regions in `enzy_build` | 64 (Rul binary ceiling, including the 4 implicit `json.*` regions when `# @body` or `enzy_schema::*` is used) |
 
 ### Exit Codes
 

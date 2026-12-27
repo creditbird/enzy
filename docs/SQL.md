@@ -30,7 +30,9 @@ Output is deterministic byte-for-byte across runs and input paths: generated fil
 
 ### Embedding in the `enzy` CLI
 
-`src/cli/enzy_sql.rul` (`cap STDIO|FS_READ|FS_WRITE|DIVERGE`, `0x138`) exports `enzy_sql::run(first: i64) -> i64`, where `first` is the `SysArgv` index of the first argument after `sql`. It returns the exit code (`0`, `1`, or `2`). See `tests/sql/enzy_sql_main.rul` for a standalone wrapper.
+`src/cli/enzy_sql.rul` (`cap STDIO|FS_READ|FS_WRITE|DIVERGE`, `0x138`, 3 regions) exports `enzy_sql::run(first: i64) -> i64`, where `first` is the `SysArgv` index of the first argument after `sql`, and returns the exit code (`0`, `1`, or `2`).
+
+It is wired directly into the unified `build/enzy` binary (`./scripts/build.sh cli`, 11/64 CLI regions, zero FFI) and invoked as `enzy sql ...`. `tests/sql/enzy_sql_main.rul` remains available as a standalone wrapper for offline testing (`./scripts/build.sh test-core`) when `rul-ext` is not present.
 
 ## Query headers
 

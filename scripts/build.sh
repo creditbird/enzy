@@ -49,15 +49,15 @@ run_cli() {
     echo "[enzy] FAIL: $openapi not found (run ./scripts/build.sh deps or set RUL_EXT)" >&2
     return 1
   fi
-  rul link "$openapi" src/cli/enzy_gen.rul src/cli/enzy_build.rul src/cli/enzy_cli.rul -o build/enzy.rl --entry enzy_cli::main
+  rul link "$openapi" src/cli/enzy_gen.rul src/cli/enzy_build.rul src/cli/enzy_sql.rul src/cli/enzy_cli.rul -o build/enzy.rl --entry enzy_cli::main
   rul build build/enzy.rl -o build/enzy
 }
 
-# `enzy gen` and `enzy build` on the sample application: errors, sockets, router, schema, OpenAPI, build.sh and region sets.
+# `enzy gen`, `enzy build`, and `enzy sql` end-to-end tests: errors, sockets, router, schema, OpenAPI, build.sh, SQL dispatch, and region sets.
 run_gen_test() {
   run_cli || return 1
   local t
-  for t in run router schema effects openapi_build; do
+  for t in run router schema effects openapi_build cli_sql; do
     PYTHONDONTWRITEBYTECODE=1 python3 "tests/gen/$t.py" --enzy build/enzy || return 1
   done
 }
