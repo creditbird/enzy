@@ -1,8 +1,8 @@
-# Enzy v0.1.0 HTTP Benchmarks (5-Way Comparison)
+# Enzy HTTP Benchmarks (5-Way Single-Core Comparison)
 
-This report presents a reproducible, apples-to-apples, single-core HTTP/1.1 benchmark comparing **Enzy v0.1.0** (100% pure Rul) against four established backend stacks on an identical realistic API workload (routing, constant-time SHA-256 `X-API-Key` + RBAC scope auth, JSON body schema validation, prepared SQLite WAL queries, and JSON serialization):
+This report presents a reproducible, apples-to-apples, single-core HTTP/1.1 benchmark comparing **Enzy (`0c0e3338`)** (100% pure Rul) compiled with **`rul` `main` (`b38d711e`, Tier 1+2)** against four established backend stacks on an identical realistic API workload (routing, constant-time SHA-256 `X-API-Key` + RBAC scope auth, JSON body schema validation, prepared SQLite WAL queries, and JSON serialization):
 
-1. **Enzy v0.1.0 (`enzy`)** — Pure Rul (`enzy gen` + `enzy sql --engine sqlite` + `enzy_wire` + `enzy_auth` + `enzy_reactor` + `stdlib/sqlite_stmt` + `stdlib/json_tape`).
+1. **Enzy (`enzy`)** — Pure Rul (`0c0e3338`: `enzy gen` + `enzy sql --engine sqlite` + `enzy_wire` + `enzy_auth` + `enzy_reactor` + `stdlib/sqlite_stmt` + `stdlib/json_tape`), compiled with `rul` `main` (`b38d711e`) using `rul link --optimize` + `rul build -O`.
 2. **C/C++ (`cpp`)** — `uWebSockets` + `uSockets` (pure Linux `epoll`) + system `libsqlite3.so` + `yyjson` + OpenSSL `SHA256` / `CRYPTO_memcmp`.
 3. **Rust Axum (`axum`)** — `axum 0.8.9` + `tokio 1.55.0` (`current_thread`) + `rusqlite 0.39.0` (system `libsqlite3.so`, prepared statement cache) + `serde_json` + `sha2` / `subtle`.
 4. **Go `net/http` (`go`)** — Go standard library `net/http` (`GOMAXPROCS=1`) + `github.com/mattn/go-sqlite3` (`-tags libsqlite3`, system `libsqlite3.so`, `MaxOpenConns=1`) + `crypto/sha256` / `crypto/subtle`.
@@ -12,18 +12,47 @@ This report presents a reproducible, apples-to-apples, single-core HTTP/1.1 benc
 
 ## Executive Summary
 
-Across **33,088,646** validated HTTP requests (`5` targets × `5` rotated rounds × `3` scenarios × `3` concurrency levels = `225` measured sub-runs, **`0` HTTP/JSON errors**):
+Across **42,440,159** validated HTTP requests (`5` targets × `5` rotated rounds × `3` scenarios × `3` concurrency levels = `225` measured sub-runs, **`0` HTTP/JSON errors**):
 
-- **Throughput (1 pinned CPU core, `c=16` / `c=64` medians)**:
-  - **Enzy v0.1.0** delivers **`122.0k` / `117.1k` RPS** on `GET /health`, **`60.2k` / `66.3k` RPS** on authenticated `GET /v1/orders/:id`, and **`46.6k` / `44.6k` RPS** on authenticated schema-validated `POST /v1/orders`.
-  - Compared to **Go `net/http`**, Enzy is **`1.45×–2.22×` faster** across every scenario and concurrency level.
-  - Compared to **Hono on Bun**, Enzy is **`1.09×–1.51×` faster** at `c=16` and `c=64` (and `1.25×` faster on `POST /v1/orders` at `c=1`; parity at `0.99×` on `GET /v1/orders/:id` at `c=1`).
-  - Compared to **Rust Axum (`current_thread`)**, Enzy matches or edges Axum on `GET /health` (`1.24×` at `c=16`, `1.05×` at `c=64`) and `POST /v1/orders` (`1.04×` at `c=16`, `0.97×` at `c=64`), while Axum leads Enzy on `GET /v1/orders/:id` (`1.14×–1.32×` faster than Enzy).
-  - **C++ `uWebSockets` (`-O3 -flto`)** sets the raw native ceiling across all scenarios (`1.31×–1.76×` faster than Enzy at `c=16`/`c=64`).
-- **Startup & Footprint**:
-  - **Fastest cold start**: Enzy reaches ready `GET /health` `200` in **`2.63 ms`** median (`1.67×` faster than Axum `4.39 ms`, `6.3×` faster than Go `16.58 ms` and C++ `16.75 ms`, `64×` faster than Hono+Bun `167.92 ms`).
-  - **Minimal native binary**: **`136.3 KiB`** (`139,616 B`) ELF64 executable (`14/64` static regions) — right beside stripped LTO C++ (`111.1 KiB`), `9.7×` smaller than Rust Axum (`1.29 MiB`), `51×` smaller than Go (`6.80 MiB`), and avoiding Bun's `77.0 MiB` runtime binary.
-  - **Memory trade-off**: Enzy's idle `VmRSS` is **`7.7 MiB`** (`7,928 KiB`), while peak `VmHWM` reaches **`108.0 MiB`** (`110,580 KiB`) at `c=64` because `enzy.buf` pre-reserves a fixed static slab (`195 MiB` virtual across `128` request slots of `~1.5 MiB` each) that Linux demand-pages as concurrent slots activate (zero heap allocation, zero GC pauses, hard static upper bound).
+- **Throughput (1 pinned CPU core, Tier 1+2 medians)**:
+  - **Enzy** delivers **`154.3k` / `159.5k` RPS** on `GET /health`, **`92.9k` / `92.8k` RPS** on authenticated `GET /v1/orders/:id`, and **`61.8k` / `61.6k` RPS** on authenticated schema-validated `POST /v1/orders` at `c=16` / `c=64`.
+  - **Beats Rust Axum (`current_thread`) on `8/9` cells** (including every `c=16` and `c=64` workload: `+10.7%` / `+14.6%` on `GET /health`, `+1.5%` / `+4.7%` on `GET /v1/orders/:id`, `+16.2%` / `+24.7%` on `POST /v1/orders`, and `+7.9%` / `+5.3%` on `health:c1` / `create_order:c1`; trails only on `get_order:c1` by `-5.0%` at `55.2k` vs `58.1k`).
+  - **Beats Go `net/http` by `1.63×–2.40×`** across all `9/9` cells.
+  - **Beats Hono on Bun by `1.21×–1.72×`** across all `9/9` cells.
+  - **Reaches `77.2%–89.7%` of C++ `uWebSockets` (`-O3 -flto`)** across all `9/9` cells (up to **`89.7%`** on `POST /v1/orders` at `c=64` and **`89.3%`** on `GET /health` at `c=1`).
+- **Startup, Memory & Binary Footprint**:
+  - **`#1` Cold Start**: Enzy reaches ready `GET /health` `200` in **`1.64 ms`** median (`1.37×` faster than Rust Axum `2.25 ms`, `1.74×` faster than Go `2.86 ms`, `2.47×` faster than C++ `4.05 ms`, `21.5×` faster than Hono+Bun `35.28 ms`).
+  - **`#1` Memory Footprint**: Idle `VmRSS` is **`3.84 MiB`** (`3,932 KiB`) and Peak `VmHWM` is **`7.12 MiB`** max (`7,292 KiB`; **`7.07 MiB`** / `7,236 KiB` median across 5 rounds) with **`0 KiB` transparent huge pages** even under host Linux `THP=always` — a **`-93.4%`** reduction from `v0.1.0` (`108.0 MiB`), and lower than Rust Axum (`11.61 MiB` max), C++ (`15.25 MiB` max), Go (`24.13 MiB` max), and Hono+Bun (`80.60 MiB` max).
+  - **Fast Compile & Tiny Native ELF**: **`38.23 ms`** median (`rul link --optimize` + `rul build -O`; **`40.98 ms`** median full end-to-end including `enzy gen` + `enzy sql`), producing a **`192.3 KiB`** (`196,960 B`) standalone native ELF64 binary (`14/64` static regions) with **`4 / 7 / 12`** syscalls per request (`GET /health`, `GET /v1/orders/:id`, `POST /v1/orders`).
+
+---
+
+## Optimization Progression (`v0.1.0` → Tier 1 → Tier 1+2)
+
+All three milestones were measured on the same machine, same kernel (`Linux 7.3.8-1-cachyos`), same `SQLite 3.54.1` WAL schema, same C `epoll` + `yyjson` load generator, and same 5-round interleaved Latin-square harness with **`0` errors**:
+
+| Metric | `v0.1.0` Baseline (`e60eae4` + `rul 1.3.3`) | Tier 1 Alone (`0c0e3338` + `rul 1.3.3`) | Tier 1+2 Combined (`0c0e3338` + `rul b38d711e`) | Delta (`v0.1.0` → Tier 1+2) |
+|---|---:|---:|---:|---:|
+| **Validated Requests (5-way total)** | 33,088,646 (`0` err) | 38,515,764 (`0` err) | **42,440,159 (`0` err)** | — |
+| **ELF64 Binary Size (`14/64` regions)** | 136.3 KiB (139,616 B) | 176.3 KiB (180,576 B) | **192.3 KiB (196,960 B)** | +56.0 KiB |
+| **Compile Time (`link+build` / full)** | — | 27.99 ms / 34.76 ms | **38.23 ms / 40.98 ms** | — |
+| **Cold Start (median)** | 2.63 ms | 2.20 ms | **1.64 ms** (`#1/5`) | **-37.6%** |
+| **Idle `VmRSS` (median, `THP=always`)** | 7.74 MiB (7,928 KiB) | 7.80 MiB (7,992 KiB) | **3.84 MiB (3,932 KiB)** (`#1/5`) | **-50.4%** |
+| **Peak `VmHWM` (`THP=always`, max / med)** | 108.0 MiB (110,580 KiB) | 12.02 MiB / 10.04 MiB | **7.12 MiB / 7.07 MiB** (`#1/5`) | **-93.4%** |
+| **Peak `VmHWM` (`THP=off` probe)** | — | 7.10 MiB (7,272 KiB) | **7.09 MiB (7,256 KiB)** (`0 KiB` huge) | — |
+| **`GET /health` (`c=64` median)** | 117,116 rps | 128,803 rps | **159,480 rps** | **+36.2%** |
+| **`GET /v1/orders/:id` (`c=64` median)** | 66,333 rps | 74,205 rps | **92,822 rps** | **+39.9%** |
+| **`POST /v1/orders` (`c=64` median)** | 44,608 rps | 49,188 rps | **61,592 rps** | **+38.1%** |
+| **Cells Beating Rust Axum** | 4/9 | 5/9 | **8/9** (all `c=16`, `c=64`) | +4 cells |
+| **Share of C++ `uWebSockets` (`c=64`)** | 64.2%–74.9% | 61.8%–71.9% | **78.3%–89.7%** | +14.1–17.8 pp |
+
+- **Tier 1 (`enzy 0c0e3338`, pure Rul runtime optimizations on `rul 1.3.3`)**:
+  - Replaced the uniform `1.5 MiB` per-slot stride in `enzy.buf` with a tiered static slab (`128 × 16 KiB` fast slots + pooled large cells, keeping `14/64` regions and hard static bounds), cutting Peak `VmHWM` from `108.0 MiB` down to `12.02 MiB` max (`10.04 MiB` median under `THP=always`, `7.10 MiB` under `THP=off`).
+  - Eliminated redundant region-to-region string copies on SQLite reads (direct arena copy), unrolled constant-time Form R SHA-256, and tightened HTTP header/wire scans, lifting `c=64` throughput by `+10%–12%` across all scenarios.
+- **Tier 2 (`rul-lang/rul#129`, merged in `rul main b38d711e`)**:
+  - Zero changes to `.rl v1.0` binary format (`105` frozen opcodes, `0` new opcodes), zero LLVM dependency, and zero FFI crypto.
+  - Added backend `ror` idiom recognition (accelerating pure-Rul constant-time SHA-256), SSE2 SIMD lowering for hot byte scans/copies (`memchr`/`memcmp`/`memcpy`), leaf-function inlining under `--optimize`, and `MADV_NOHUGEPAGE` on large anonymous arena mappings (`0 KiB` huge pages under host `THP=always`).
+  - Lifted Enzy `c=64` throughput a further **`+23.8%–25.2%`** over Tier 1 alone and cut Peak `VmHWM` under `THP=always` from `12.02 MiB` max to **`7.12 MiB`** max (`0 KiB` huge pages).
 
 ---
 
@@ -33,9 +62,9 @@ Across **33,088,646** validated HTTP requests (`5` targets × `5` rotated rounds
 |---|---|
 | **CPU** | 11th Gen Intel(R) Core(TM) i7-1195G7 @ 2.90GHz (4 physical cores, 8 logical CPUs: SMT pairs `0/4`, `1/5`, `2/6`, `3/7`) |
 | **RAM** | 23,725.6 MiB |
-| **OS / Kernel** | Linux 7.3.8-1-cachyos x86_64 (glibc 2.44) |
+| **OS / Kernel** | Linux `7.3.8-1-cachyos` x86_64 (glibc `2.44`), host THP setting: `[always] madvise never` |
 | **SQLite** | `3.54.1` (system `libsqlite3.so` shared by Enzy, C++, Rust Axum, and Go; `bun:sqlite` built-in for Hono+Bun) |
-| **Enzy (`enzy`)** | Enzy `v0.1.0` (`e60eae4`), `rul 1.3.3`, `rul link --optimize` + `rul build -O` (`14/64` regions, pure Rul) |
+| **Enzy (`enzy`)** | Enzy `main` (`0c0e3338`), `rul` `main` (`b38d711e`, `.rl v1.0` frozen `105` opcodes, `0` new opcodes, `0` LLVM, `0` FFI crypto), `rul link --optimize` + `rul build -O` (`14/64` regions, `100%` pure Rul) |
 | **C++ (`cpp`)** | `g++ (GCC) 16.2.1 20261122`, `uWebSockets` (`28bbcf9`), `uSockets` (`86097c4`, `WITH_OPENSSL=0 WITH_LIBUV=0` pure epoll), `yyjson`, OpenSSL `libcrypto`, flags: `-O3 -DNDEBUG -std=c++20 -flto -DUWS_NO_ZLIB` + `strip` |
 | **Rust Axum (`axum`)** | `rustc 1.98.1`, `axum 0.8.9`, `tokio 1.55.0` (`current_thread`), `hyper 1.13.1`, `rusqlite 0.39.0`, `serde 1.0.230`, `serde_json 1.0.157`, `sha2 0.10.9`, `subtle 2.6.1`, flags: `cargo build --release` (`opt-level = 3`, `strip = true`) |
 | **Go (`go`)** | `go1.27.4-X:nodwarf5 linux/amd64`, `github.com/mattn/go-sqlite3 v1.14.55`, flags: `CGO_ENABLED=1 go build -tags "libsqlite3" -trimpath -ldflags="-s -w"`, runtime `GOMAXPROCS=1` |
@@ -58,97 +87,124 @@ Across **33,088,646** validated HTTP requests (`5` targets × `5` rotated rounds
 5. **Interleaved Latin-Square Rotation & Error Verification**:
    - `5` interleaved rounds, rotating the target execution order by `+1` each round (`R1: enzy..hono-bun`, `R2: cpp..enzy`, ..., `R5: hono-bun..go`) to eliminate ordering and thermal bias.
    - Each `(scenario, concurrency)` cell runs `0.8 s` warmup followed by `2.5 s` measurement across `c = 1, 16, 64`.
-   - Every single response across all `33,088,646` requests is parsed with `yyjson` and checked for expected HTTP status and required JSON fields (`0` errors required and achieved).
+   - Every single response across all **`42,440,159`** requests in Tier 1+2 (and **`38,515,764`** in Tier 1 alone) is parsed with `yyjson` and verified for expected HTTP status and required JSON fields (`0` errors required and achieved).
 6. **Load Generator Non-Bottleneck Proof**:
-   - Across all 45 cells, median `loadgen_cpu_pct` peaked at **`113.1%`** (on `cpp` `health:c16`, out of `600%` available across CPUs `1-3,5-7`), while `server_cpu_pct` reached `61%–94%` on single pinned CPU `0`. The load generator never saturated.
+   - Across all 45 Tier 1+2 cells, median `loadgen_cpu_pct` peaked at **`119.0%`** (on `cpp` `health:c16`, out of `600%` available across CPUs `1-3,5-7`), while `server_cpu_pct` reached `62%–94%` on single pinned CPU `0`. The load generator never saturated.
 
 ---
 
-## Process Footprint & Cold Start
+## Process Footprint & Cold Start (Tier 1+2)
 
-Medians across 5 rounds (`Peak VmHWM` is the maximum observed across all 5 rounds):
+Medians across 5 rounds (`Peak VmHWM` reports both the 5-round median and the maximum observed across all 5 rounds):
 
-| Target | Artifact Size | Cold Start (ms) | Idle `VmRSS` (KiB) | Peak `VmHWM` (KiB) |
-|---|---:|---:|---:|---:|
-| **`enzy`** | **139,616 B (136.3 KiB)** | **2.63** | 7,928 (7.7 MiB) | 110,580 (108.0 MiB) |
-| `cpp` | 113,760 B (111.1 KiB) | 16.75 | 10,172 (9.9 MiB) | 17,464 (17.1 MiB) |
-| `axum` | 1,354,720 B (1.29 MiB) | 4.39 | **5,276 (5.2 MiB)** | **12,404 (12.1 MiB)** |
-| `go` | 7,135,512 B (6.80 MiB) | 16.58 | 11,948 (11.7 MiB) | 23,984 (23.4 MiB) |
-| `hono-bun` | 77.0 MiB runtime + 6,588 B script | 167.92 | 31,800 (31.1 MiB) | 72,216 (70.5 MiB) |
+| Target | Artifact Size | Cold Start (ms) | Idle `VmRSS` (KiB) | Peak `VmHWM` Median (KiB) | Peak `VmHWM` Max (KiB) |
+|---|---:|---:|---:|---:|---:|
+| **`enzy`** | **196,960 B (192.3 KiB)** | **1.64** | **3,932 (3.84 MiB)** | **7,236 (7.07 MiB)** | **7,292 (7.12 MiB)** |
+| `cpp` | 113,760 B (111.1 KiB) | 4.05 | 10,260 (10.02 MiB) | 15,588 (15.22 MiB) | 15,616 (15.25 MiB) |
+| `axum` | 1,354,720 B (1.29 MiB) | 2.25 | 5,380 (5.25 MiB) | 11,832 (11.55 MiB) | 11,888 (11.61 MiB) |
+| `go` | 7,135,512 B (6.80 MiB) | 2.86 | 12,636 (12.34 MiB) | 24,020 (23.46 MiB) | 24,708 (24.13 MiB) |
+| `hono-bun` | 77.0 MiB runtime + 6,588 B script | 35.28 | 45,192 (44.13 MiB) | 76,384 (74.59 MiB) | 82,532 (80.60 MiB) |
+
+**Linux `smaps` & Transparent Huge Pages (`THP=always` vs `THP=off`)**:
+- The test kernel runs with `transparent_hugepage/enabled = [always] madvise never`. Without `MADV_NOHUGEPAGE`, Tier 1 alone on `rul 1.3.3` incurred `4,096 KiB` of promoted 2 MiB huge pages on anonymous arena mappings (`VmHWM` `10,284 KiB` median / `12,308 KiB` max under `THP=always`, dropping to `7,272 KiB` when `prctl(PR_SET_THP_DISABLE)` was forced).
+- With `rul main b38d711e` issuing `MADV_NOHUGEPAGE` on large anonymous arena mappings (`VmFlags: rd wr mr mw me ac sd nh`, `THPeligible: 0`), `smaps` confirms **`0 KiB` huge pages** under both host `THP=always` (`idle 3,868 KiB`, `after c=64 7,228 KiB`) and `THP=off` (`idle 3,896 KiB`, `after c=64 7,256 KiB`).
 
 ---
 
-## Throughput & Latency Results (5-Round Medians, 0 Errors)
+## Throughput & Latency Results — Tier 1+2 (5-Round Medians, 0 Errors)
 
 ### 1. `GET /health` (Baseline HTTP/1.1 + Routing, No DB)
 
 | Concurrency | Target | RPS (median) | RPS (min..max) | p50 (ms) | p95 (ms) | p99 (ms) | Server CPU% | Loadgen CPU% | Errors |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | **`enzy`** | **67,489.0** | 8,311.4..78,367.5 | 0.014 | 0.018 | 0.021 | 47.2% | 32.9% | 0 |
-| 1 | `cpp` | 75,058.9 | 11,280.0..91,304.1 | 0.012 | 0.017 | 0.021 | 34.8% | 39.3% | 0 |
-| 1 | `axum` | 67,614.3 | 32,133.1..77,532.9 | 0.014 | 0.018 | 0.022 | 47.6% | 33.5% | 0 |
-| 1 | `go` | 45,295.5 | 38,647.1..52,033.0 | 0.020 | 0.028 | 0.037 | 74.0% | 23.7% | 0 |
-| 1 | `hono-bun` | 58,589.6 | 18,975.4..59,036.5 | 0.015 | 0.021 | 0.029 | 72.8% | 31.7% | 0 |
-| 16 | **`enzy`** | **121,963.0** | 46,689.7..130,563.5 | 0.117 | 0.234 | 0.272 | 72.0% | 79.2% | 0 |
-| 16 | `cpp` | 160,186.0 | 43,724.6..179,243.2 | 0.091 | 0.178 | 0.198 | 61.2% | 113.1% | 0 |
-| 16 | `axum` | 97,987.5 | 29,592.4..135,799.4 | 0.136 | 0.231 | 0.257 | 72.4% | 79.1% | 0 |
-| 16 | `go` | 66,369.1 | 63,908.1..75,362.1 | 0.235 | 0.438 | 0.602 | 85.6% | 40.0% | 0 |
-| 16 | `hono-bun` | 96,925.3 | 73,227.9..102,259.8 | 0.151 | 0.229 | 0.357 | 74.4% | 60.6% | 0 |
-| 64 | **`enzy`** | **117,116.2** | 60,876.8..140,042.3 | 0.520 | 0.749 | 1.037 | 72.8% | 73.6% | 0 |
-| 64 | `cpp` | 156,422.1 | 59,570.9..198,133.4 | 0.386 | 0.585 | 0.741 | 62.0% | 102.0% | 0 |
-| 64 | `axum` | 111,970.4 | 106,034.3..140,166.9 | 0.543 | 0.739 | 0.977 | 72.4% | 75.4% | 0 |
-| 64 | `go` | 63,258.7 | 59,180.2..72,290.8 | 1.005 | 1.885 | 2.293 | 85.6% | 39.6% | 0 |
-| 64 | `hono-bun` | 98,322.4 | 74,286.5..104,139.6 | 0.610 | 0.816 | 1.147 | 73.6% | 60.3% | 0 |
+| 1 | **`enzy`** | **84,265.8** | 79,716.7..85,356.5 | 0.011 | 0.014 | 0.017 | 43.2% | 35.2% | 0 |
+| 1 | `cpp` | 94,390.5 | 73,490.0..95,476.4 | 0.010 | 0.013 | 0.016 | 35.2% | 40.1% | 0 |
+| 1 | `axum` | 78,074.6 | 74,276.3..80,396.2 | 0.012 | 0.016 | 0.018 | 47.6% | 33.3% | 0 |
+| 1 | `go` | 51,805.2 | 29,980.0..54,382.2 | 0.017 | 0.024 | 0.031 | 74.4% | 24.0% | 0 |
+| 1 | `hono-bun` | 68,649.8 | 51,896.4..69,083.5 | 0.013 | 0.018 | 0.023 | 73.6% | 31.8% | 0 |
+| 16 | **`enzy`** | **154,255.4** | 149,829.9..156,580.0 | 0.094 | 0.185 | 0.200 | 68.4% | 94.4% | 0 |
+| 16 | `cpp` | 188,315.2 | 159,543.3..191,507.3 | 0.077 | 0.150 | 0.166 | 61.6% | 119.0% | 0 |
+| 16 | `axum` | 139,367.9 | 138,325.5..141,818.7 | 0.112 | 0.128 | 0.172 | 72.8% | 82.8% | 0 |
+| 16 | `go` | 74,310.4 | 71,480.6..77,610.2 | 0.207 | 0.388 | 0.572 | 85.2% | 40.0% | 0 |
+| 16 | `hono-bun` | 113,069.9 | 109,709.2..115,602.6 | 0.130 | 0.190 | 0.275 | 75.6% | 63.4% | 0 |
+| 64 | **`enzy`** | **159,480.3** | 152,978.6..164,387.4 | 0.393 | 0.437 | 0.679 | 69.2% | 88.8% | 0 |
+| 64 | `cpp` | 194,732.2 | 176,698.7..204,932.0 | 0.315 | 0.457 | 0.600 | 62.0% | 103.1% | 0 |
+| 64 | `axum` | 139,218.8 | 136,158.1..141,552.9 | 0.449 | 0.528 | 0.692 | 72.8% | 76.9% | 0 |
+| 64 | `go` | 74,288.5 | 71,999.1..75,232.3 | 0.857 | 1.597 | 1.997 | 86.0% | 39.7% | 0 |
+| 64 | `hono-bun` | 117,225.9 | 97,865.0..122,480.9 | 0.526 | 0.623 | 0.927 | 74.8% | 63.5% | 0 |
 
 ### 2. `GET /v1/orders/:id` (SHA-256 API Key + RBAC + SQLite Prepared `SELECT` + JSON)
 
 | Concurrency | Target | RPS (median) | RPS (min..max) | p50 (ms) | p95 (ms) | p99 (ms) | Server CPU% | Loadgen CPU% | Errors |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | **`enzy`** | **38,236.3** | 27,598.7..52,588.6 | 0.024 | 0.034 | 0.042 | 62.4% | 23.3% | 0 |
-| 1 | `cpp` | 56,402.1 | 7,724.5..64,362.3 | 0.015 | 0.021 | 0.026 | 47.2% | 31.1% | 0 |
-| 1 | `axum` | 50,549.0 | 43,990.8..51,843.9 | 0.018 | 0.023 | 0.028 | 60.4% | 25.8% | 0 |
-| 1 | `go` | 26,377.4 | 18,063.4..30,130.6 | 0.035 | 0.046 | 0.066 | 86.4% | 14.7% | 0 |
-| 1 | `hono-bun` | 38,549.5 | 34,558.1..39,383.5 | 0.023 | 0.031 | 0.052 | 82.4% | 21.6% | 0 |
-| 16 | **`enzy`** | **60,200.4** | 40,617.2..77,169.9 | 0.232 | 0.436 | 0.579 | 84.8% | 43.1% | 0 |
-| 16 | `cpp` | 106,211.4 | 22,917.9..122,153.6 | 0.137 | 0.268 | 0.290 | 75.6% | 67.9% | 0 |
-| 16 | `axum` | 76,673.4 | 73,358.4..78,258.1 | 0.204 | 0.253 | 0.318 | 82.8% | 48.7% | 0 |
-| 16 | `go` | 33,685.2 | 23,894.6..39,576.3 | 0.452 | 0.670 | 0.853 | 91.6% | 22.7% | 0 |
-| 16 | `hono-bun` | 55,208.9 | 54,468.8..55,714.5 | 0.270 | 0.367 | 0.628 | 86.4% | 35.4% | 0 |
-| 64 | **`enzy`** | **66,332.6** | 51,722.3..72,926.7 | 0.936 | 1.100 | 1.539 | 84.8% | 43.5% | 0 |
-| 64 | `cpp` | 103,372.6 | 28,404.7..121,397.2 | 0.605 | 0.736 | 0.962 | 74.8% | 69.5% | 0 |
-| 64 | `axum` | 75,861.2 | 74,077.6..81,302.6 | 0.815 | 1.054 | 1.271 | 82.0% | 49.0% | 0 |
-| 64 | `go` | 33,193.4 | 29,648.9..35,677.7 | 1.849 | 2.589 | 2.958 | 91.6% | 22.5% | 0 |
-| 64 | `hono-bun` | 56,455.9 | 48,464.9..56,980.6 | 1.093 | 1.458 | 1.773 | 86.0% | 36.8% | 0 |
+| 1 | **`enzy`** | **55,181.4** | 29,503.0..60,125.2 | 0.016 | 0.022 | 0.032 | 57.2% | 26.1% | 0 |
+| 1 | `cpp` | 71,356.5 | 57,358.6..72,918.1 | 0.013 | 0.017 | 0.020 | 48.4% | 32.0% | 0 |
+| 1 | `axum` | 58,057.5 | 56,665.1..59,719.3 | 0.016 | 0.021 | 0.025 | 60.4% | 25.8% | 0 |
+| 1 | `go` | 30,598.1 | 30,097.2..31,611.8 | 0.030 | 0.038 | 0.051 | 88.0% | 14.6% | 0 |
+| 1 | `hono-bun` | 45,479.7 | 17,282.4..46,061.2 | 0.020 | 0.027 | 0.041 | 82.8% | 21.5% | 0 |
+| 16 | **`enzy`** | **92,888.3** | 67,852.8..95,098.5 | 0.158 | 0.310 | 0.330 | 81.2% | 52.6% | 0 |
+| 16 | `cpp` | 120,384.4 | 111,562.1..124,079.0 | 0.121 | 0.238 | 0.258 | 76.0% | 71.2% | 0 |
+| 16 | `axum` | 91,511.1 | 89,641.1..91,860.2 | 0.172 | 0.187 | 0.218 | 82.8% | 49.2% | 0 |
+| 16 | `go` | 39,497.4 | 38,722.9..40,275.1 | 0.393 | 0.493 | 0.746 | 92.0% | 22.1% | 0 |
+| 16 | `hono-bun` | 63,824.1 | 61,948.2..65,334.0 | 0.233 | 0.316 | 0.534 | 86.4% | 35.1% | 0 |
+| 64 | **`enzy`** | **92,821.5** | 67,322.4..94,051.1 | 0.681 | 0.733 | 0.939 | 81.6% | 53.5% | 0 |
+| 64 | `cpp` | 118,510.6 | 111,213.9..119,854.6 | 0.529 | 0.679 | 0.872 | 74.8% | 71.1% | 0 |
+| 64 | `axum` | 88,624.7 | 87,112.4..92,534.0 | 0.704 | 0.799 | 1.070 | 82.4% | 49.2% | 0 |
+| 64 | `go` | 38,636.6 | 37,043.8..39,282.1 | 1.596 | 2.155 | 2.274 | 92.0% | 21.5% | 0 |
+| 64 | `hono-bun` | 65,322.1 | 61,262.2..67,160.1 | 0.950 | 1.204 | 1.549 | 86.0% | 36.9% | 0 |
 
 ### 3. `POST /v1/orders` (SHA-256 API Key + RBAC + JSON Schema Validation + SQLite WAL `INSERT RETURNING`)
 
 | Concurrency | Target | RPS (median) | RPS (min..max) | p50 (ms) | p95 (ms) | p99 (ms) | Server CPU% | Loadgen CPU% | Errors |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | **`enzy`** | **34,185.5** | 32,162.2..39,274.3 | 0.027 | 0.034 | 0.044 | 71.6% | 17.9% | 0 |
-| 1 | `cpp` | 41,910.8 | 5,155.5..48,373.7 | 0.022 | 0.030 | 0.039 | 62.4% | 22.8% | 0 |
-| 1 | `axum` | 33,980.7 | 31,734.3..40,076.3 | 0.027 | 0.036 | 0.046 | 73.6% | 18.4% | 0 |
-| 1 | `go` | 19,600.8 | 18,228.1..19,838.0 | 0.048 | 0.059 | 0.084 | 91.2% | 10.7% | 0 |
-| 1 | `hono-bun` | 27,410.1 | 1,066.0..27,975.5 | 0.032 | 0.046 | 0.074 | 91.6% | 14.6% | 0 |
-| 16 | **`enzy`** | **46,565.3** | 42,307.2..53,864.4 | 0.314 | 0.621 | 0.656 | 89.2% | 30.7% | 0 |
-| 16 | `cpp` | 63,454.1 | 17,909.2..73,467.3 | 0.231 | 0.452 | 0.480 | 85.2% | 40.0% | 0 |
-| 16 | `axum` | 44,784.3 | 41,886.4..49,132.9 | 0.343 | 0.452 | 0.543 | 88.8% | 29.2% | 0 |
-| 16 | `go` | 22,329.1 | 16,628.6..23,299.5 | 0.687 | 0.909 | 1.208 | 93.6% | 16.8% | 0 |
-| 16 | `hono-bun` | 30,825.2 | 511.6..32,545.4 | 0.479 | 0.675 | 1.251 | 90.0% | 21.1% | 0 |
-| 64 | **`enzy`** | **44,608.4** | 43,819.5..49,137.7 | 1.376 | 1.689 | 2.256 | 89.6% | 31.1% | 0 |
-| 64 | `cpp` | 64,454.6 | 18,337.7..72,452.9 | 0.989 | 1.051 | 1.370 | 85.2% | 41.8% | 0 |
-| 64 | `axum` | 45,907.2 | 44,257.3..52,423.2 | 1.374 | 1.685 | 2.035 | 89.2% | 29.7% | 0 |
-| 64 | `go` | 20,056.2 | 11,768.3..23,028.5 | 2.887 | 4.512 | 5.400 | 93.5% | 15.7% | 0 |
-| 64 | `hono-bun` | 31,236.8 | 2,171.8..32,402.4 | 1.968 | 2.633 | 3.344 | 90.7% | 21.6% | 0 |
+| 1 | **`enzy`** | **41,582.9** | 34,350.6..43,106.6 | 0.022 | 0.028 | 0.037 | 68.8% | 19.5% | 0 |
+| 1 | `cpp` | 50,684.7 | 40,040.3..51,593.3 | 0.018 | 0.024 | 0.030 | 62.4% | 23.1% | 0 |
+| 1 | `axum` | 39,500.4 | 32,931.5..40,945.5 | 0.023 | 0.030 | 0.039 | 73.6% | 18.2% | 0 |
+| 1 | `go` | 21,705.6 | 20,208.3..22,851.0 | 0.043 | 0.054 | 0.078 | 90.0% | 10.5% | 0 |
+| 1 | `hono-bun` | 30,225.2 | 24,566.2..32,003.3 | 0.029 | 0.043 | 0.064 | 92.4% | 14.4% | 0 |
+| 16 | **`enzy`** | **61,800.2** | 46,385.1..62,692.7 | 0.239 | 0.470 | 0.497 | 88.0% | 33.7% | 0 |
+| 16 | `cpp` | 69,884.9 | 56,674.5..74,167.4 | 0.211 | 0.409 | 0.447 | 85.6% | 39.8% | 0 |
+| 16 | `axum` | 53,193.1 | 49,874.1..54,019.5 | 0.296 | 0.325 | 0.393 | 89.2% | 28.9% | 0 |
+| 16 | `go` | 26,228.1 | 21,412.2..26,974.5 | 0.582 | 0.807 | 1.040 | 93.6% | 15.8% | 0 |
+| 16 | `hono-bun` | 36,750.9 | 27,593.8..37,085.9 | 0.410 | 0.538 | 0.912 | 91.2% | 20.7% | 0 |
+| 64 | **`enzy`** | **61,592.4** | 44,884.5..61,908.8 | 1.031 | 1.108 | 1.619 | 88.0% | 34.9% | 0 |
+| 64 | `cpp` | 68,694.3 | 52,574.3..70,655.4 | 0.914 | 1.042 | 1.476 | 86.4% | 38.4% | 0 |
+| 64 | `axum` | 49,387.8 | 46,473.3..51,483.4 | 1.267 | 1.441 | 1.703 | 89.6% | 27.7% | 0 |
+| 64 | `go` | 25,902.9 | 16,577.3..26,738.4 | 2.364 | 3.343 | 3.652 | 93.6% | 15.6% | 0 |
+| 64 | `hono-bun` | 35,788.7 | 32,175.8..37,029.8 | 1.694 | 2.204 | 2.969 | 90.4% | 21.4% | 0 |
+
+---
+
+## Reference: Tier 1 Alone (`enzy 0c0e3338` + `rul 1.3.3`, 38,515,764 Requests, 0 Errors)
+
+To isolate runtime improvements in Enzy (`0c0e3338`) from compiler/runtime improvements in `rul main b38d711e`, the exact same 5-way benchmark was first executed with `enzy 0c0e3338` built on stock `rul 1.3.3` (`180,576 B` / `176.3 KiB` ELF, `34.76 ms` full compile / `27.99 ms` link+build, `0` errors across `38,515,764` requests, max median `loadgen_cpu_pct` `118.2%`):
+
+| Target | Cold Start (ms) | Idle `VmRSS` (KiB) | Peak `VmHWM` Max (KiB) | `GET /health` (`c=1` / `16` / `64` rps) | `GET /v1/orders/:id` (`c=1` / `16` / `64` rps) | `POST /v1/orders` (`c=1` / `16` / `64` rps) |
+|---|---:|---:|---:|---:|---:|---:|
+| **`enzy` (Tier 1, `rul 1.3.3`)** | **2.20** | 7,992 (7.80 MiB) | **12,308 (12.02 MiB)** | **81.5k / 115.0k / 128.8k** | **46.3k / 71.2k / 74.2k** | **37.9k / 48.8k / 49.2k** |
+| `cpp` | 4.54 | 10,216 (9.98 MiB) | 16,832 (16.44 MiB) | 91.5k / 181.4k / 185.9k | 69.8k / 118.1k / 120.0k | 41.5k / 73.3k / 68.5k |
+| `axum` | 2.33 | 5,424 (5.30 MiB) | 12,616 (12.32 MiB) | 60.0k / 113.1k / 132.3k | 45.6k / 87.6k / 83.5k | 32.6k / 48.9k / 44.0k |
+| `go` | 3.57 | 13,984 (13.66 MiB) | 24,116 (23.55 MiB) | 48.8k / 65.6k / 74.2k | 24.6k / 35.4k / 34.8k | 16.9k / 23.1k / 20.2k |
+| `hono-bun` | 26.95 | 32,324 (31.57 MiB) | 72,516 (70.82 MiB) | 53.6k / 96.9k / 107.4k | 44.0k / 59.6k / 65.7k | 28.7k / 35.1k / 35.1k |
+
+*(Under host `THP=always`, Tier 1 alone recorded `10,284 KiB` / `10.04 MiB` median and `12,308 KiB` / `12.02 MiB` max `VmHWM` due to `4,096 KiB` of kernel THP promotion; with `THP=off` via `prctl`, `smaps` measured `7,272 KiB` / `7.10 MiB`.)*
 
 ---
 
 ## Engineering Observations & Caveats
 
-1. **Why C++ (`uWebSockets`) leads on raw throughput**: `uWebSockets` + `yyjson` + OpenSSL `libcrypto` benefits from GCC `-O3 -flto` codegen, hardware SHA-NI/AVX-optimized OpenSSL SHA-256, and direct zero-copy C pointer binding to `libsqlite3`. Enzy runs its entire HTTP parser, SHA-256 auth, JSON tape parser, and typed SQL marshaling in pure verified Rul (`SIMD=false, AVX2=false` scalar AOT in `rul 1.3.3`) yet still reaches `57%–76%` of hand-tuned C++ across `c=16`/`c=64` (`64%–75%` at `c=64`).
-2. **Enzy vs Rust Axum**: On `/health` and `POST /v1/orders`, Enzy's pull-loop single-slab reactor (`enzy_reactor` + `enzy_wire`, zero dynamic allocation, zero async task polling) matches or slightly edges Tokio `current_thread` + Axum. On `GET /v1/orders/:id`, Axum leads Enzy by `1.14×–1.32×` (`+14%–32%` across `c=1..64`) because the read path is short enough that Rust's compiled SHA-256 + `rusqlite` row decoding outweighs Axum's async state-machine overhead compared to Enzy's pure-Rul scalar SHA-256 and region-to-region string copies (`dbrt::word` -> `enzy.buf`).
-3. **Enzy vs Go & Hono+Bun**: Enzy avoids Go's goroutine-per-connection scheduler, GC write barriers, and CGO boundary transition per SQLite call (`1.45×–2.22×` faster than Go), and avoids Bun's JS/Zig boundary overhead and JSC heap allocation on JSON parsing/response objects (`1.09×–1.51×` faster at `c=16`/`c=64`, with `64×` faster cold start and zero JIT warmup cliff).
-4. **Memory (`Peak VmHWM`) trade-off**: Enzy's `108.0 MiB` peak `VmHWM` at `c=64` comes from `enzy.buf`'s static `195 MiB` slab (`128` request slots × `~1.5 MiB` slot stride for up to `507 KiB` request + `1 MiB` response payloads without dynamic allocation). Idle `VmRSS` starts at `7.7 MiB` and grows only as distinct request slots touch fresh pages, capped strictly by the static region declaration — trading higher resident peak under high concurrency for zero heap fragmentation and zero GC tail spikes.
-5. **Run-to-run variance**: Rounds 1–2 experienced brief OS background activity on the test host (visible in the wider `min..max` ranges for Round 1 `enzy`/`hono-bun` and Round 2 `cpp`/`axum`), whereas Rounds 3–5 settled into tight bands. Reporting 5-round rotated medians alongside full `min..max` ranges preserves transparency and prevents single-round transient spikes from distorting rankings.
+1. **How Tier 1 (`#25`/`#26`) and Tier 2 (`rul-lang/rul#129`) compound**:
+   - **Tier 1** (`enzy` `#27`/`#28`) restructured `enzy.buf` into a tiered static slab (`16 KiB` fast slots + pooled large cells), eliminated intermediate string copies on SQLite reads, and unrolled constant-time SHA-256 in pure Rul — preserving `cap 0x0` for `enzy_wire`, `enzy_auth`, and `enzy_schema`, constant-time key comparison, and `14/64` static regions.
+   - **Tier 2** (`rul-lang/rul#129`, landed in `rul main b38d711e`) improved native codegen without adding a single opcode to `.rl v1.0` (`105` frozen opcodes, zero LLVM, zero FFI crypto): hardware `ror` idiom recognition accelerates pure-Rul constant-time SHA-256, SSE2 SIMD lowering accelerates `memchr`/`memcmp`/`memcpy` inside HTTP/JSON/wire parsing, leaf-function inlining under `--optimize` removes hot call overhead, and `MADV_NOHUGEPAGE` on large anonymous arena mappings eliminates Linux `THP=always` inflation (`0 KiB` huge pages).
+2. **Enzy vs Rust Axum (`8/9` cells won)**:
+   - On every concurrent cell (`c=16` and `c=64`) as well as `health:c1` and `create_order:c1`, Enzy's pull-loop single-slab reactor (`4 / 7 / 12` syscalls/req, zero dynamic allocation, zero async task polling) outperforms Tokio `current_thread` + Axum by `+1.5%` to `+24.7%` while using `39%` less peak RAM (`7.12 MiB` vs `11.61 MiB` max `VmHWM`) and starting `1.37×` faster (`1.64 ms` vs `2.25 ms`).
+   - The single remaining cell where Axum edges Enzy is `get_order:c1` (`55,181.4` vs `58,057.5` rps median, `-5.0%`). At `c=1`, there is no request batching to amortize per-request work, and Enzy's `min..max` band (`29,503.0..60,125.2` rps) reflects one transient noisy round pulling down the minimum while Enzy's best round (`60.1k`) actually exceeded Axum's best (`59.7k`).
+3. **Why C++ (`uWebSockets`) remains the raw throughput ceiling**:
+   - `uWebSockets` + `yyjson` + OpenSSL `libcrypto` benefits from GCC `-O3 -flto` interprocedural optimization, hardware SHA-NI/AVX-optimized OpenSSL SHA-256, and direct C pointer binding to `libsqlite3`. Enzy runs its entire HTTP parser, constant-time SHA-256 auth, JSON tape parser, and typed SQL marshaling in pure verified Rul (`38.23 ms` compile time, `192.3 KiB` ELF) yet still reaches **`77.2%–89.7%`** of hand-tuned C++.
+4. **Enzy vs Go & Hono+Bun**:
+   - Enzy avoids Go's goroutine-per-connection scheduler, GC write barriers, and CGO boundary transition per SQLite call (`1.63×–2.40×` faster than Go, `3.4×` lower peak `VmHWM`), and avoids Bun's JS/Zig boundary overhead and JSC heap allocation (`1.21×–1.72×` faster than Hono+Bun, `21.5×` faster cold start, `11.3×` lower peak `VmHWM`).
+5. **Run-to-run variance**:
+   - Occasional OS scheduling bursts are visible in the `min..max` columns (for example `enzy` `get_order:c1` `29.5k..60.1k`, `go` `health:c1` `30.0k..54.4k`, `hono-bun` `get_order:c1` `17.3k..46.1k`). Reporting 5-round rotated medians alongside full `min..max` ranges preserves transparency and prevents single-round spikes from distorting rankings.
 
 ---
 
