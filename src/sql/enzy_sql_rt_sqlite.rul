@@ -897,12 +897,14 @@ If $word_m2
 End
 $word_t7 = Add %k 1
 %n = RegionLoad i64x1 4 $word_t7
-$word_pos = Shl %i 3
-$word_ge = CmpLt $word_pos %n
+$word_lim = Add %n 7
+$word_cnt = ShrU $word_lim 3
+$word_ge = CmpLt %i $word_cnt
 $word_oob = MaskNot $word_ge
 If $word_oob
   Return 0
 End
+$word_pos = Shl %i 3
 $word_tb = RegionLoad i64x1 4 9
 $word_rel = RegionLoad i64x1 4 %k
 $word_base = Add $word_tb $word_rel
