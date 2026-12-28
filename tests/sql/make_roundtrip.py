@@ -221,6 +221,100 @@ def writes(p):
     p.eq("db::CountBooks_get_n", 2)
 
 
+def _pattern_text(length, seed):
+    """Position-dependent printable ASCII string that catches any shift/overlap bug."""
+    return "".join(chr(65 + ((i * 31 + (i >> 8) * 17 + seed) % 26)) for i in range(length))
+
+
+def _check_words(p, q, col, want):
+    """Verifies every byte of `want` via dbrt::word(q, col, w) and OOB == 0.
+
+    Requires locals %w=0, %b=1, %acc=2, %end=3 declared at the top of the group.
+    """
+    off, n = p.put(want)
+    words = (n + 7) // 8
+    p.eq("dbrt::len", n, q, col)
+    v_n = p.i64(n)
+    v_off = p.i64(off)
+    p.emit("%w = 0")
+    p.emit("Block\n  Loop proof=1")
+    c, e = p.new(), p.new()
+    p.emit("%s = CmpLt %%w %d\n%s = MaskNot %s\nBrIf %s 1" % (c, words, e, c, e))
+    wi = p.new()
+    p.emit("%s = Add %%w 0" % wi)
+    got = p.call("dbrt::word", q, col, wi)
+    pos, rem, gt8 = p.new(), p.new(), p.new()
+    p.emit("%s = Shl %%w 3" % pos)
+    p.emit("%s = Sub %s %s" % (rem, v_n, pos))
+    p.emit("%%end = %s" % rem)
+    p.emit("%s = CmpGt %%end 8\nIf %s\n  %%end = 8\nEnd" % (gt8, gt8))
+    p.emit("%acc = 0\n%b = 0")
+    p.emit("Block\n  Loop proof=1")
+    cb, eb = p.new(), p.new()
+    p.emit("%s = CmpLt %%b %%end\n%s = MaskNot %s\nBrIf %s 1" % (cb, eb, cb, eb))
+    idx0, idx, u, v, sh, sv = (p.new() for _ in range(6))
+    p.emit("%s = Add %s %s" % (idx0, v_off, pos))
+    p.emit("%s = Add %s %%b" % (idx, idx0))
+    p.emit("%s = RegionLoad u8x1 {buf} %s" % (u, idx))
+    p.emit("%s = Cast i64x1 %s" % (v, u))
+    p.emit("%s = Shl %%b 3" % sh)
+    p.emit("%s = Shl %s %s" % (sv, v, sh))
+    p.emit("%%acc = BitOr %%acc %s" % sv)
+    p.emit("%b = Add %b 1\nBr 0\n  End\nEnd")
+    exp = p.new()
+    p.emit("%s = Add %%acc 0" % exp)
+    p.check(got, exp)
+    p.emit("%w = Add %w 1\nBr 0\n  End\nEnd")
+    p.eq("dbrt::word", 0, q, col, words)
+
+
+def sqlite_regressions(p):
+    """SQLite-specific regression tests for dbrt::word bounds and >32 KiB TEXT shift."""
+    q_get_author = 1  # GetAuthor: col 0=id, col 1=name, col 2=bio, col 3=active
+    shift_oob_indices = ((1 << 61) - 1, (1 << 61) - 2, 1 << 60, MAX, -1)
+
+    p.group("sqlite dbrt::word shift overflow and empty boundary")
+    p.emit("local %w = 0\nlocal %b = 1\nlocal %acc = 2\nlocal %end = 3")
+    # B1: col 1 holds secret data, col 2 holds public data; shifted i must never read col 1.
+    add_author(p, 1001, "SECRET_COL1_DATA", "public_col2")
+    p.eq("db::AddAuthor", 1)
+    p.eq("db::GetAuthor", 1, 1001)
+    _check_words(p, q_get_author, 2, "public_col2")
+    for bad_i in shift_oob_indices:
+        p.eq("dbrt::word", 0, q_get_author, 2, bad_i)
+
+    # Empty column boundary (%n == 0): %i == 0 and shift-overflow indices must all return 0.
+    add_author(p, 1002, "SECRET_BEFORE_EMPTY", "")
+    p.eq("db::AddAuthor", 1)
+    p.eq("db::GetAuthor", 1, 1002)
+    p.eq("dbrt::len", 0, q_get_author, 2)
+    p.eq("dbrt::word", 0, q_get_author, 2, 0)
+    for bad_i in shift_oob_indices:
+        p.eq("dbrt::word", 0, q_get_author, 2, bad_i)
+
+    p.group("sqlite short text before >32 KiB text shift")
+    p.emit("local %w = 0\nlocal %b = 1\nlocal %acc = 2\nlocal %end = 3")
+    # N2: short TEXT before >32 KiB TEXT (overlapping shift 32768 -> 32776 and non-overlapping 40960).
+    cases = [
+        (1003, "short-overlap-1", _pattern_text(32776, 3)),
+        (1004, "short-alpha-01", _pattern_text(40960, 7)),
+    ]
+    for ident, short_name, long_bio in cases:
+        add_author(p, ident, short_name, long_bio)
+        p.eq("db::AddAuthor", 1)
+        p.eq("db::GetAuthor", 1, ident)
+        # Verify TEXT_BASE shifted to len(long_bio) and byte-exact via dbrt::off / Form C _copy.
+        p.eq("dbrt::off", len(long_bio), q_get_author, 1)
+        p.eq("dbrt::off", len(long_bio) + len(short_name), q_get_author, 2)
+        p.text("db::GetAuthor_get_name", short_name)
+        p.text("db::GetAuthor_get_bio", long_bio)
+        # Verify byte-exact via dbrt::word for both columns and B1 bounds after shift.
+        _check_words(p, q_get_author, 1, short_name)
+        _check_words(p, q_get_author, 2, long_bio)
+        for bad_i in shift_oob_indices:
+            p.eq("dbrt::word", 0, q_get_author, 2, bad_i)
+
+
 def main(argv):
     engine, out, link = argv[0], argv[1], argv[2:]
     p = Program(Lib(link))
@@ -229,6 +323,7 @@ def main(argv):
     books(p)
     writes(p)
     if engine == "sqlite":
+        sqlite_regressions(p)
         text = p.module(" ".join(link), "FFI|DIVERGE", ["sqlitx.sql"])
     else:
         text = p.module(" ".join(link), "NET|CLOCK|DIVERGE", ["pg.tx"])
