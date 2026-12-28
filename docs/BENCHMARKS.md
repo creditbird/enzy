@@ -41,10 +41,10 @@ All three milestones were measured on the same machine, same kernel (`Linux 7.3.
 | **Peak `VmHWM` (`THP=always`, max / med)** | 108.0 MiB (110,580 KiB) | 12.02 MiB / 10.04 MiB | **7.12 MiB / 7.07 MiB** (`#1/5`) | **-93.4%** |
 | **Peak `VmHWM` (`THP=off` probe)** | — | 7.10 MiB (7,272 KiB) | **7.09 MiB (7,256 KiB)** (`0 KiB` huge) | — |
 | **`GET /health` (`c=64` median)** | 117,116 rps | 128,803 rps | **159,480 rps** | **+36.2%** |
-| **`GET /v1/orders/:id` (`c=64` median)** | 66,333 rps | 74,205 rps | **92,822 rps** | **+39.9%** |
+| **`GET /v1/orders/:id` (`c=64` median)** | 66,333 rps | 74,205 rps | **92,821 rps** | **+39.9%** |
 | **`POST /v1/orders` (`c=64` median)** | 44,608 rps | 49,188 rps | **61,592 rps** | **+38.1%** |
 | **Cells Beating Rust Axum** | 4/9 | 5/9 | **8/9** (all `c=16`, `c=64`) | +4 cells |
-| **Share of C++ `uWebSockets` (`c=64`)** | 64.2%–74.9% | 61.8%–71.9% | **78.3%–89.7%** | +14.1–17.8 pp |
+| **Share of C++ `uWebSockets` (`c=64`)** | 64.2%–74.9% | 61.8%–71.9% | **78.3%–89.7%** | +14.1–14.8 pp |
 
 - **Tier 1 (`enzy 0c0e3338`, pure Rul runtime optimizations on `rul 1.3.3`)**:
   - Replaced the uniform `1.5 MiB` per-slot stride in `enzy.buf` with a tiered static slab (`128 × 16 KiB` fast slots + pooled large cells, keeping `14/64` regions and hard static bounds), cutting Peak `VmHWM` from `108.0 MiB` down to `12.02 MiB` max (`10.04 MiB` median under `THP=always`, `7.10 MiB` under `THP=off`).

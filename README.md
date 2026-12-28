@@ -94,7 +94,7 @@ Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`
 
 | Target | Artifact Size | Cold Start | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy (pure Rul, Tier 1+2)** | **192.3 KiB** | **1.64 ms** | **7.1 MiB** | **159,480 rps** (`p99 0.68 ms`) | **92,822 rps** (`p99 0.94 ms`) | **61,592 rps** (`p99 1.62 ms`) |
+| **Enzy (pure Rul, Tier 1+2)** | **192.3 KiB** | **1.64 ms** | **7.1 MiB** | **159,480 rps** (`p99 0.68 ms`) | **92,821 rps** (`p99 0.94 ms`) | **61,592 rps** (`p99 1.62 ms`) |
 | C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.05 ms | 15.3 MiB | 194,732 rps (`p99 0.60 ms`) | 118,511 rps (`p99 0.87 ms`) | 68,694 rps (`p99 1.48 ms`) |
 | Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.25 ms | 11.6 MiB | 139,219 rps (`p99 0.69 ms`) | 88,625 rps (`p99 1.07 ms`) | 49,388 rps (`p99 1.70 ms`) |
 | Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 35.28 ms | 80.6 MiB | 117,226 rps (`p99 0.93 ms`) | 65,322 rps (`p99 1.55 ms`) | 35,789 rps (`p99 2.97 ms`) |
