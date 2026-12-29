@@ -68,20 +68,20 @@ const TIME_LIMIT = 1152921504606846976
 import region enzy.buf 0
 export region enzy.auth 1
 
-export func enzy_auth::init 32
-export func enzy_auth::config 33
-export func enzy_auth::add_scope 34
-export func enzy_auth::add_key 35
-export func enzy_auth::add_secret 36
-export func enzy_auth::clear 37
-export func enzy_auth::check_api_key 38
-export func enzy_auth::check_bearer 39
-export func enzy_auth::check_hmac 40
-export func enzy_auth::authorize 41
-export func enzy_auth::rate_limit 42
-export func enzy_auth::tenant 43
-export func enzy_auth::scopes 44
-export func enzy_auth::identity 45
+export func enzy_auth::init 33
+export func enzy_auth::config 34
+export func enzy_auth::add_scope 35
+export func enzy_auth::add_key 36
+export func enzy_auth::add_secret 37
+export func enzy_auth::clear 38
+export func enzy_auth::check_api_key 39
+export func enzy_auth::check_bearer 40
+export func enzy_auth::check_hmac 41
+export func enzy_auth::authorize 42
+export func enzy_auth::rate_limit 43
+export func enzy_auth::tenant 44
+export func enzy_auth::scopes 45
+export func enzy_auth::identity 46
 
 # Loop bounds: rounds / words, JSON and table walks, message blocks and bytes.
 proof 1 rule=loop_bound target=0 lo=0 hi=64 witness=0
@@ -123,19 +123,20 @@ proof auto rule=func_sig target=29 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=31 lo=4 hi=i64,i64,i64,i64 witness=i64
 proof auto rule=func_sig target=32 lo=0 hi=0 witness=i64
-proof auto rule=func_sig target=33 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=35 lo=3 hi=i64,i64,i64 witness=i64
-proof auto rule=func_sig target=36 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=37 lo=0 hi=0 witness=i64
-proof auto rule=func_sig target=38 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=33 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=34 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=35 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=36 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=37 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=38 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=39 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=40 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=41 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=42 lo=4 hi=i64,i64,i64,i64 witness=i64
-proof auto rule=func_sig target=43 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=40 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=41 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=42 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=43 lo=4 hi=i64,i64,i64,i64 witness=i64
 proof auto rule=func_sig target=44 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=45 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=46 lo=0 hi=0 witness=i64
 
 func_region_effect func=0 slots=0,1 pre=owned post=owned
 func_region_effect func=1 slots=0,1 pre=owned post=owned
@@ -183,6 +184,7 @@ func_region_effect func=42 slots=0,1 pre=owned post=owned
 func_region_effect func=43 slots=0,1 pre=owned post=owned
 func_region_effect func=44 slots=0,1 pre=owned post=owned
 func_region_effect func=45 slots=0,1 pre=owned post=owned
+func_region_effect func=46 slots=0,1 pre=owned post=owned
 
 # SHA-256 round constants (FIPS 180-4), big-endian.
 data seg 0 hex "428a2f9871374491b5c0fbcfe9b5dba53956c25b59f111f1923f82a4ab1c5ed5d807aa9812835b01243185be550c7dc372be5d7480deb1fe9bdc06a7c19bf174e49b69c1efbe47860fc19dc6240ca1cc2de92c6f4a7484aa5cb0a9dc76f988da983e5152a831c66db00327c8bf597fc7c6e00bf3d5a7914706ca63511429296727b70a852e1b21384d2c6dfc53380d13650a7354766a0abb81c2c92e92722c85a2bfe8a1a81a664bc24b8b70c76c51a3d192e819d6990624f40e3585106aa07019a4c1161e376c082748774c34b0bcb5391c0cb34ed8aa4a5b9cca4f682e6ff3748f82ee78a5636f84c878148cc7020890befffaa4506cebbef9a3f7c67178f2"
@@ -5789,6 +5791,36 @@ RegionStore i64x1 1 R_AUTH 1
 _ = Call 3()
 End 0
 
+# Removes SHA-256 working state only (R_H[16..24] and R_W[24..40]) for
+# check_api_key, which never writes to R_KB[88..104].
+# wipe_sha
+Func 32
+RegionStore i64x1 1 16 0
+RegionStore i64x1 1 17 0
+RegionStore i64x1 1 18 0
+RegionStore i64x1 1 19 0
+RegionStore i64x1 1 20 0
+RegionStore i64x1 1 21 0
+RegionStore i64x1 1 22 0
+RegionStore i64x1 1 23 0
+RegionStore i64x1 1 24 0
+RegionStore i64x1 1 25 0
+RegionStore i64x1 1 26 0
+RegionStore i64x1 1 27 0
+RegionStore i64x1 1 28 0
+RegionStore i64x1 1 29 0
+RegionStore i64x1 1 30 0
+RegionStore i64x1 1 31 0
+RegionStore i64x1 1 32 0
+RegionStore i64x1 1 33 0
+RegionStore i64x1 1 34 0
+RegionStore i64x1 1 35 0
+RegionStore i64x1 1 36 0
+RegionStore i64x1 1 37 0
+RegionStore i64x1 1 38 0
+RegionStore i64x1 1 39 0
+End 0
+
 # ---------------------------------------------------------------------------
 # Exports (ids follow the helpers: a call must target a lower id)
 # ---------------------------------------------------------------------------
@@ -6018,7 +6050,7 @@ If $badlen
   Return 401
 End
 %found = Call 8(%credential)
-_ = Call 3()
+_ = Call 32()
 $none = CmpEq %found 0
 If $none
   Return 401

@@ -1386,6 +1386,8 @@ local %w = 16
 local %now = 17
 local %x = 18
 local %dl = 19
+local %bit = 20
+local %sh = 21
 
 # at = _sb(s), ctx = _ctx(s)
 $f34_sm = Mul %s 12
@@ -1506,7 +1508,33 @@ If $f34_eq
   If $f34_fcn
     $f34_v35 = Call enzy_wire::release(%ctx)
   End
-  $f34_v36 = Call 19(%s, 0)  # _state(s, ST_FREE)
+  # Inline _state(s, ST_FREE): s is guaranteed ST_APP (3) here.
+  RegionStore i64x1 2 %at 0
+  $f34_na0 = RegionLoad i64x1 2 10
+  $f34_na1 = Sub $f34_na0 1
+  RegionStore i64x1 2 10 $f34_na1
+  $f34_rbit = BitAnd %flags 1
+  $f34_r0 = CmpEq $f34_rbit 0
+  If $f34_r0
+    $f34_ng0 = RegionLoad i64x1 2 11
+    $f34_ng1 = Sub $f34_ng0 1
+    RegionStore i64x1 2 11 $f34_ng1
+  End
+  $f34_slo = CmpLt %s 64
+  If $f34_slo
+    %bit = Shl 1 %s
+    $f34_inv0 = BitXor %bit -1
+    $f34_bm0 = RegionLoad i64x1 2 32
+    $f34_bm1 = BitAnd $f34_bm0 $f34_inv0
+    RegionStore i64x1 2 32 $f34_bm1
+  Else
+    %sh = Sub %s 64
+    %bit = Shl 1 %sh
+    $f34_inv1 = BitXor %bit -1
+    $f34_bm2 = RegionLoad i64x1 2 33
+    $f34_bm3 = BitAnd $f34_bm2 $f34_inv1
+    RegionStore i64x1 2 33 $f34_bm3
+  End
   $f34_sfi = Add %at 10
   RegionStore i64x1 2 $f34_sfi 0
   # Inline _idle(c): set CS_IDLE, C_T=now, C_AUX=0, ensure mask=1, arm idle dl
@@ -2939,8 +2967,8 @@ RegionStore i64x1 2 $f50_t31 0
 # sg(at + S_FLAGS, 0)
 $f50_t32 = Add %at 10
 RegionStore i64x1 2 $f50_t32 0
-# _state(s, ST_RECV)
-$f50_v33 = Call 19(%s, 1)  # _state
+# _state(s, ST_RECV) is deferred until we know whether the single read already
+# completed a full request (the common case goes ST_FREE -> ST_QUEUED directly).
 # Inline _cstate(c, CS_BUSY) and sg(cat + C_AUX, s)
 $f50_cxi = Add %cat 1
 $f50_cx = RegionLoad i64x1 2 $f50_cxi
@@ -2958,21 +2986,24 @@ $f50_v37 = Call enzy_wire::reset(%ctx, 0)
 # Direct enzy_wire::feed(ctx, n): S_RX is 0 so any promotion leaves S_RX/S_FILL intact.
 %r = Call enzy_wire::feed(%ctx, %n)
 # Clean single-read complete request fast path when general slots are not saturated.
+# Before _state(), G_NGEN has not been incremented yet, so G_NGEN < 126 matches
+# (G_NGEN + 1) <= 126 identically.
 $f50_ok1 = CmpEq %r 1
 If $f50_ok1
   $f50_ngen = RegionLoad i64x1 2 11
-  $f50_sat = CmpGt $f50_ngen 126
-  $f50_unsat = MaskNot $f50_sat
+  $f50_unsat = CmpLt $f50_ngen 126
   If $f50_unsat
     $f50_sq0 = RegionLoad i64x1 2 12
     $f50_sq1 = Add $f50_sq0 1
     RegionStore i64x1 2 12 $f50_sq1
     $f50_sqi = Add %at 11
     RegionStore i64x1 2 $f50_sqi $f50_sq1
-    $f50_vq = Call 19(%s, 2)  # _state(s, ST_QUEUED)
+    $f50_vq = Call 19(%s, 2)  # _state(s, ST_QUEUED) directly from ST_FREE
     Return 0
   End
 End
+# Slow/partial/error/saturated path: mark ST_RECV first, then run _after_feed.
+$f50_v33 = Call 19(%s, 1)  # _state(s, ST_RECV)
 # _after_feed(s, r, 1)
 $f50_v38 = Call 44(%s, %r, 1)  # _after_feed
 # return 0
@@ -3827,10 +3858,13 @@ Return -1
 End 0
 
 # func 61: turn()
-# Uses a non-blocking epoll_wait(0) probe when wait == 0 or the previous turn
-# returned >= 2 events (never adding a syscall at c=1), amortizes _clock()
-# strictly across non-blocking bursts with safe deadline/Date headroom, and
-# invokes enzy_wire::tick() only when G_NOWS changes second.
+# Adaptive zero-wait polling:
+#   - Raises maxevents to 128 (fits in enzy.events[0..256] <= 1024).
+#   - Issues a single SysEpollWait(ep, 128, wait) so io_uring flushes queued
+#     SEND/RECV SQEs and reaps CQEs in one io_uring_enter (zero double-wait
+#     on both c=1 and c=16/64, and vDSO clock_gettime stays 0 syscalls).
+#   - On n >= 4 with G_DRAIN == 0: inlines CS_IDLE -> _start() dispatch;
+#     on n < 4 (c=1): zero-wait direct dispatch via _event().
 Func 61
 local %now = 0
 local %wait = 1
@@ -3841,14 +3875,17 @@ local %i = 5
 local %events = 6
 local %token = 7
 local %did_sleep = 8
-local %probe = 9
-local %skip_clk = 10
-local %sk = 11
-local %horizon = 12
-local %new_now = 13
-local %dt = 14
-local %nows = 15
-local %ev_off = 16
+local %skip_clk = 9
+local %sk = 10
+local %horizon = 11
+local %new_now = 12
+local %dt = 13
+local %nows = 14
+local %ev_off = 15
+local %dr = 16
+local %c = 17
+local %cat = 18
+local %cx = 19
 
 # now = g(G_NOW)
 %now = RegionLoad i64x1 2 3
@@ -3883,38 +3920,16 @@ End
 %ep = RegionLoad i64x1 2 1
 %n = 0
 %did_sleep = 0
-%probe = 1
-$f61_w0 = CmpEq %wait 0
-$f61_pn = RegionLoad i64x1 2 37
-$f61_p2 = CmpLt $f61_pn 2
-$f61_pge = MaskNot $f61_p2
-$f61_try0 = MaskOr $f61_w0 $f61_pge
-If $f61_try0
-  # Non-blocking epoll_wait(ep, 64, 0)
-  $f61_a9 = Add %ep 0
-  $f61_a10 = Add 64 0
-  $f61_a11 = ConstI64 0
-  $f61_z12 = ConstI64 i64x1 const_i64=0
-  $f61_ca13 = CallArg i64x1 a=$f61_a10 b=$f61_a11
-  %n = SysEpollWait i64x1 a=$f61_a9 b=3 c=$f61_z12
-  $f61_n0 = CmpEq %n 0
-  $f61_wp = CmpGt %wait 0
-  $f61_need = MaskAnd $f61_n0 $f61_wp
-  $f61_done = MaskNot $f61_need
-  If $f61_done
-    %probe = 0
-  End
-End
-$f61_blk = CmpEq %probe 1
-If $f61_blk
+$f61_wp = CmpGt %wait 0
+If $f61_wp
   %did_sleep = 1
-  $f61_c9 = Add %ep 0
-  $f61_c10 = Add 64 0
-  $f61_c11 = Add %wait 0
-  $f61_cz12 = ConstI64 i64x1 const_i64=0
-  $f61_cca13 = CallArg i64x1 a=$f61_c10 b=$f61_c11
-  %n = SysEpollWait i64x1 a=$f61_c9 b=3 c=$f61_cz12
 End
+$f61_c9 = Add %ep 0
+$f61_c10 = Add 128 0
+$f61_c11 = Add %wait 0
+$f61_cz12 = ConstI64 i64x1 const_i64=0
+$f61_cca13 = CallArg i64x1 a=$f61_c10 b=$f61_c11
+%n = SysEpollWait i64x1 a=$f61_c9 b=3 c=$f61_cz12
 # if n == EINTR:
 $f61_m14 = CmpEq %n -4
 If $f61_m14
@@ -4003,24 +4018,71 @@ RegionStore i64x1 2 8 0
 $f61_t0 = RegionLoad i64x1 2 7
 $f61_t1n = Add $f61_t0 1
 RegionStore i64x1 2 7 $f61_t1n
-# i = 0, ev_off = 0
+# Dispatch ready events: inline CS_IDLE -> _start() when n >= 4 and not draining.
+%dr = RegionLoad i64x1 2 31
+$f61_nlt4 = CmpLt %n 4
+$f61_nge4 = MaskNot $f61_nlt4
+$f61_dr0 = CmpEq %dr 0
+$f61_bfast = MaskAnd $f61_nge4 $f61_dr0
 %i = 0
 %ev_off = 0
-# while i < n:
-Block
-  Loop proof=1
-    $f61_m20 = CmpLt %i %n
-    $f61_m21 = MaskNot $f61_m20
-    BrIf $f61_m21 1
-    # events = ev(ev_off), token = ev(ev_off + 1)
-    %events = RegionLoad i64x1 3 %ev_off
-    $f61_t23 = Add %ev_off 1
-    %token = RegionLoad i64x1 3 $f61_t23
-    # _event(token, events)
-    $f61_v25 = Call 58(%token, %events)  # _event
-    %ev_off = Add %ev_off 2
-    %i = Add %i 1
-    Br 0
+If $f61_bfast
+  Block
+    Loop proof=1
+      $f61_bm0 = CmpLt %i %n
+      $f61_bm1 = MaskNot $f61_bm0
+      BrIf $f61_bm1 1
+      %events = RegionLoad i64x1 3 %ev_off
+      $f61_bt1 = Add %ev_off 1
+      %token = RegionLoad i64x1 3 $f61_bt1
+      $f61_tneg = CmpLt %token 0
+      If $f61_tneg
+        $f61_bv0 = Call 58(%token, %events)  # _event
+      Else
+        %c = BitAnd %token 65535
+        $f61_csh = Shl %c 2
+        %cat = Add 64 $f61_csh
+        $f61_fdv = RegionLoad i64x1 2 %cat
+        $f61_fdz = CmpEq $f61_fdv 0
+        $f61_fdok = MaskNot $f61_fdz
+        If $f61_fdok
+          $f61_cxi = Add %cat 1
+          %cx = RegionLoad i64x1 2 $f61_cxi
+          $f61_g1 = ShrU %cx 16
+          $f61_g2 = ShrU %token 16
+          $f61_gok = CmpEq $f61_g1 $f61_g2
+          If $f61_gok
+            $f61_cst = BitAnd %cx 255
+            $f61_cidle = CmpEq $f61_cst 1
+            If $f61_cidle
+              $f61_bv1 = Call 50(%c)  # _start
+            Else
+              $f61_bv2 = Call 58(%token, %events)  # _event
+            End
+          End
+        End
+      End
+      %ev_off = Add %ev_off 2
+      %i = Add %i 1
+      Br 0
+    End
+  End
+Else
+  Block
+    Loop proof=1
+      $f61_m20 = CmpLt %i %n
+      $f61_m21 = MaskNot $f61_m20
+      BrIf $f61_m21 1
+      # events = ev(ev_off), token = ev(ev_off + 1)
+      %events = RegionLoad i64x1 3 %ev_off
+      $f61_t23 = Add %ev_off 1
+      %token = RegionLoad i64x1 3 $f61_t23
+      # _event(token, events)
+      $f61_v25 = Call 58(%token, %events)  # _event
+      %ev_off = Add %ev_off 2
+      %i = Add %i 1
+      Br 0
+    End
   End
 End
 # if g(G_NOW) >= g(G_NEXTDL):
@@ -4376,6 +4438,10 @@ local %used = 7
 local %r = 8
 local %sc1 = 9
 local %sc2 = 10
+local %lim = 11
+local %most = 12
+local %nx = 13
+local %nq = 14
 
 # if g(G_LFD) == 0:
 $f66_t1 = RegionLoad i64x1 2 0
@@ -4439,58 +4505,99 @@ Block
       # return 0
       Return 0
     End
-    # if g(G_NQ) > 0 and g(G_SERVED) < 64:
-    %sc0 = 0
-    $f66_t23 = RegionLoad i64x1 2 9
-    $f66_m24 = CmpGt $f66_t23 0
+    # Adaptive batch drain: allow up to 128 served per turn when G_NQ >= 4 or
+    # G_LAST_N >= 4 (while keeping G_C5 <= 16 per-connection pipelining cap).
+    %nq = RegionLoad i64x1 2 9
+    $f66_m24 = CmpGt %nq 0
     If $f66_m24
-      $f66_t25 = RegionLoad i64x1 2 8
-      $f66_m26 = CmpLt $f66_t25 64
-      If $f66_m26
-        %sc0 = 1
+      %lim = 64
+      $f66_nq4 = CmpLt %nq 4
+      $f66_ln = RegionLoad i64x1 2 37
+      $f66_ln4 = CmpLt $f66_ln 4
+      $f66_both_lt4 = MaskAnd $f66_nq4 $f66_ln4
+      $f66_is_batch = MaskNot $f66_both_lt4
+      If $f66_is_batch
+        %lim = 128
       End
-    End
-    $f66_m27 = CmpEq %sc0 1
-    If $f66_m27
-      # s = _pick()
-      %s = Call 60()  # _pick
-      # if s >= 0:
-      $f66_m28 = CmpLt %s 0
-      $f66_m29 = MaskNot $f66_m28
-      If $f66_m29
-        # at = _sb(s)
-        $f66_sm = Mul %s 12
-        %at = Add 1856 $f66_sm
-        # u = g(at + S_TURN)
-        $f66_t30 = Add %at 9
-        %u = RegionLoad i64x1 2 $f66_t30
-        # turn = g(G_TURN)
-        %turn = RegionLoad i64x1 2 7
-        # used = 0
-        %used = 0
-        # if (u >> 8) == turn:
-        $f66_t31 = ShrU %u 8
-        $f66_m32 = CmpEq $f66_t31 %turn
-        If $f66_m32
-          # used = u & 255
-          %used = BitAnd %u 255
+      $f66_t25 = RegionLoad i64x1 2 8
+      $f66_m26 = CmpLt $f66_t25 %lim
+      If $f66_m26
+        # Fast-path FIFO head pop (avoids _pick() and _state() calls when head < G_C5).
+        %s = RegionLoad i64x1 2 34
+        $f66_hneg = CmpLt %s 0
+        $f66_hok = MaskNot $f66_hneg
+        If $f66_hok
+          $f66_hsm = Mul %s 12
+          %at = Add 1856 $f66_hsm
+          $f66_hui = Add %at 9
+          %u = RegionLoad i64x1 2 $f66_hui
+          %turn = RegionLoad i64x1 2 7
+          %used = 0
+          $f66_hut = ShrU %u 8
+          $f66_hmt = CmpEq $f66_hut %turn
+          If $f66_hmt
+            %used = BitAnd %u 255
+          End
+          %most = RegionLoad i64x1 2 28
+          $f66_hfair = CmpLt %used %most
+          If $f66_hfair
+            # Unlink head from intrusive FIFO and transition ST_QUEUED (2) -> ST_APP (3).
+            $f66_nxi = Add 3520 %s
+            %nx = RegionLoad i64x1 2 $f66_nxi
+            RegionStore i64x1 2 34 %nx
+            $f66_nxneg = CmpLt %nx 0
+            If $f66_nxneg
+              RegionStore i64x1 2 35 -1
+            Else
+              $f66_pxi = Add 3392 %nx
+              RegionStore i64x1 2 $f66_pxi -1
+            End
+            $f66_nq1 = Sub %nq 1
+            RegionStore i64x1 2 9 $f66_nq1
+            $f66_na0 = RegionLoad i64x1 2 10
+            $f66_na1 = Add $f66_na0 1
+            RegionStore i64x1 2 10 $f66_na1
+            RegionStore i64x1 2 %at 3
+            $f66_ht35 = Shl %turn 8
+            $f66_ht36 = Add %used 1
+            $f66_ht34 = BitOr $f66_ht35 $f66_ht36
+            RegionStore i64x1 2 $f66_hui $f66_ht34
+            $f66_hsv1 = Add $f66_t25 1
+            RegionStore i64x1 2 8 $f66_hsv1
+            $f66_hcsh = Shl %s 8
+            $f66_ht39 = Add 1024 $f66_hcsh
+            Return $f66_ht39
+          End
         End
-        # sg(at + S_TURN, (turn << 8) | (used + 1))
-        $f66_t33 = Add %at 9
-        $f66_t35 = Shl %turn 8
-        $f66_t36 = Add %used 1
-        $f66_t34 = BitOr $f66_t35 $f66_t36
-        RegionStore i64x1 2 $f66_t33 $f66_t34
-        # G_SERVED += 1
-        $f66_sv0 = RegionLoad i64x1 2 8
-        $f66_sv1 = Add $f66_sv0 1
-        RegionStore i64x1 2 8 $f66_sv1
-        # _state(s, ST_APP)
-        $f66_v38 = Call 19(%s, 3)  # _state
-        # return _ctx(s)
-        $f66_csh = Shl %s 8
-        $f66_t39 = Add 1024 $f66_csh
-        Return $f66_t39
+        # Fallback: head reached G_C5 pipelining cap; scan FIFO via _pick().
+        %s = Call 60()  # _pick
+        $f66_m28 = CmpLt %s 0
+        $f66_m29 = MaskNot $f66_m28
+        If $f66_m29
+          $f66_sm = Mul %s 12
+          %at = Add 1856 $f66_sm
+          $f66_t30 = Add %at 9
+          %u = RegionLoad i64x1 2 $f66_t30
+          %turn = RegionLoad i64x1 2 7
+          %used = 0
+          $f66_t31 = ShrU %u 8
+          $f66_m32 = CmpEq $f66_t31 %turn
+          If $f66_m32
+            %used = BitAnd %u 255
+          End
+          $f66_t33 = Add %at 9
+          $f66_t35 = Shl %turn 8
+          $f66_t36 = Add %used 1
+          $f66_t34 = BitOr $f66_t35 $f66_t36
+          RegionStore i64x1 2 $f66_t33 $f66_t34
+          $f66_sv0 = RegionLoad i64x1 2 8
+          $f66_sv1 = Add $f66_sv0 1
+          RegionStore i64x1 2 8 $f66_sv1
+          $f66_v38 = Call 19(%s, 3)  # _state
+          $f66_csh = Shl %s 8
+          $f66_t39 = Add 1024 $f66_csh
+          Return $f66_t39
+        End
       End
     End
     # r = _turn()
