@@ -47,7 +47,7 @@ All four generations were measured on the same machine, same kernel (`Linux 7.3.
 | **`GET /health` (`c=64` median)** | 117,116 rps | 159,480 rps | 162,209 rps | **168,278 rps** (peak **254,684**) | **+43.7%** |
 | **`GET /v1/orders/:id` (`c=64` median)** | 66,333 rps | 92,821 rps | 103,159 rps | **107,610 rps** (peak **148,544**) | **+62.2%** |
 | **`POST /v1/orders` (`c=64` median)** | 44,608 rps | 61,592 rps | 64,671 rps | **67,620 rps** (peak **92,505**) | **+51.6%** |
-| **Syscalls/req (`c=64`: health / get / post)** | — | 4 / 7 / 12 | 2.02 / 5.04 / 10.16 | **0.0175 / 3.02 / 8.14** (`io_uring`) | **-115.6×** (`health`) |
+| **Syscalls/req (`c=64`: health / get / post)** | — | 4 / 7 / 12 | 2.02 / 5.04 / 10.16 | **0.0175 / 3.02 / 8.14** (`io_uring`) | **115.6× less** (vs `epoll`) |
 | **Share of C++ `uWebSockets` (`c=64`)** | 64.2%–74.9% | 78.3%–89.7% | 82.0%–90.5% | **85.4%–89.6%** | **+14.7–21.2 pp** |
 
 - **Tier 1 (`enzy 0c0e3338`)**: Tiered static slab (`128 × 16 KiB` fast slots + pooled large cells, keeping `14/64` regions), zero-copy SQLite arena reads, unrolled constant-time Form R SHA-256.
