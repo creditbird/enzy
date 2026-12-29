@@ -996,6 +996,108 @@ def test_tiered_slab_lifecycle_and_isolation():
             cli.close()
 
 
+# 16
+def test_clock_amortization_deadlines_and_date():
+    """Clock amortization under concurrent bursts keeps 1 s Date, deadlines, bitmap >64, and drain accurate."""
+    # (a) Continuous c=16 keep-alive burst across a wall-clock second boundary must refresh Date:.
+    with Server() as srv:
+        clients = [srv.client() for _ in range(16)]
+        req = request_bytes("GET", "/health")
+        seen_dates = set()
+        t0 = time.monotonic()
+        rounds = 0
+        while time.monotonic() - t0 < 1.35:
+            for cli in clients:
+                cli.send(req)
+            for cli in clients:
+                hdrs = expect(cli.response(), 200, b"ok")
+                d = hdrs.get("date")
+                check(d is not None and d.endswith(" GMT"), "missing/invalid Date header: %r" % d)
+                seen_dates.add(d)
+            rounds += 1
+        check(rounds >= 20, "too few burst rounds: %d" % rounds)
+        check(len(seen_dates) >= 2, "Date header did not roll over under burst: %r" % seen_dates)
+
+    # (b) Header/body/idle deadlines stay accurate while c=16 keep-alive traffic keeps non-blocking turns hot.
+    with Server("1=400", "2=600", "3=800") as srv:
+        workers = [srv.client() for _ in range(16)]
+        slow_head, slow_body, idle = srv.client(), srv.client(), srv.client()
+        expect(idle.request("GET", "/plain"), 200)
+        start = time.monotonic()
+        slow_head.send(b"GET /plain HTTP/1.1\r\nHost")
+        slow_body.send(request_bytes("POST", "/echo", [("Content-Length", "10")], length=False) + b"abc")
+
+        head_at = body_at = idle_at = None
+        seq = 0
+        while (head_at is None or body_at is None or idle_at is None) and (time.monotonic() - start) < 3.0:
+            for idx, cli in enumerate(workers):
+                cli.send(request_bytes("GET", "/num/%d" % (seq + idx)))
+            for idx, cli in enumerate(workers):
+                expect(cli.response(), 200, b'{"n":%d}' % (seq + idx))
+            seq += len(workers)
+
+            watch = []
+            if head_at is None:
+                watch.append(slow_head.sock)
+            if body_at is None:
+                watch.append(slow_body.sock)
+            if idle_at is None:
+                watch.append(idle.sock)
+            ready = select.select(watch, [], [], 0.005)[0]
+            now = time.monotonic() - start
+            if slow_head.sock in ready:
+                expect(slow_head.response(), 408)
+                head_at = now
+            if slow_body.sock in ready:
+                expect(slow_body.response(), 408)
+                body_at = now
+            if idle.sock in ready:
+                idle.eof(seconds=1)
+                idle_at = now
+
+        check(head_at is not None and 0.35 < head_at < 0.95, "header deadline under load: %r" % head_at)
+        check(body_at is not None and 0.55 < body_at < 1.20, "body deadline under load: %r" % body_at)
+        check(idle_at is not None and 0.75 < idle_at < 1.50, "idle deadline under load: %r" % idle_at)
+        slow_head.eof(seconds=3)
+
+    # (c) Tight deadline (< 100 ms) disables clock skip budget and expires promptly under concurrent load.
+    with Server("1=60") as srv:
+        workers = [srv.client() for _ in range(8)]
+        slow = srv.client()
+        start = time.monotonic()
+        slow.send(b"GET /plain HTTP/1.1\r\nHost")
+        fired = None
+        while fired is None and (time.monotonic() - start) < 1.5:
+            for cli in workers:
+                cli.send(request_bytes("GET", "/health"))
+            for cli in workers:
+                expect(cli.response(), 200, b"ok")
+            if select.select([slow.sock], [], [], 0.002)[0]:
+                expect(slow.response(), 408)
+                fired = time.monotonic() - start
+        check(fired is not None and 0.04 < fired < 0.40, "tight 60ms header deadline: %r" % fired)
+        slow.eof(seconds=3)
+
+    # (d) Slot bitmap > 64 (G_BM0 + G_BM1), FIFO queue under high concurrency, pipelining, and clean drain().
+    with Server(expect_exit=True) as srv:
+        held = hold(srv, 70)  # occupies slots 0..69 (spilling into G_BM1)
+        extra = [srv.client() for _ in range(16)]
+        for i, cli in enumerate(extra):
+            cli.send(
+                request_bytes("GET", "/num/%d" % (i * 2))
+                + request_bytes("GET", "/num/%d" % (i * 2 + 1))
+            )
+        for i, cli in enumerate(extra):
+            expect(cli.response(), 200, b'{"n":%d}' % (i * 2))
+            expect(cli.response(), 200, b'{"n":%d}' % (i * 2 + 1))
+        release(srv, held)
+        check(srv.stat()[8] == 1, "expected 1 active slot after releasing 70 held slots")
+        expect(srv.client().request("POST", "/drain"), 200)
+        rc = srv.proc.wait(timeout=2)
+        check(rc == 0, "server exited with %d after drain" % rc)
+        check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
+
+
 def main():
     global BINARY
     parser = argparse.ArgumentParser()
