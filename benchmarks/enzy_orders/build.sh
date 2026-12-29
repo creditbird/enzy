@@ -18,6 +18,7 @@ LISTEN="127.0.0.1:18080"
 OUT_DIR="$ENZY_ROOT/build/bench-orders"
 BIN_OUT=""
 OPT=1
+TARGET_CPU="${RUL_TARGET_CPU:-}"
 
 while (($#)); do
   case "$1" in
@@ -41,8 +42,28 @@ while (($#)); do
       OPT=1
       shift
       ;;
+    --target-cpu)
+      if (($# < 2)) || [[ -z "$2" ]]; then
+        echo "Usage: $0 [--listen IPV4:PORT] [--out DIR] [-o BIN] [--optimize|--plain] [--target-cpu PROFILE|--native]" >&2
+        exit 2
+      fi
+      TARGET_CPU="$2"
+      shift 2
+      ;;
+    --target-cpu=*)
+      TARGET_CPU="${1#--target-cpu=}"
+      if [[ -z "$TARGET_CPU" ]]; then
+        echo "Usage: $0 [--listen IPV4:PORT] [--out DIR] [-o BIN] [--optimize|--plain] [--target-cpu PROFILE|--native]" >&2
+        exit 2
+      fi
+      shift
+      ;;
+    --native)
+      TARGET_CPU="native"
+      shift
+      ;;
     -h|--help)
-      echo "Usage: $0 [--listen IPV4:PORT] [--out DIR] [-o BIN] [--optimize|--plain]"
+      echo "Usage: $0 [--listen IPV4:PORT] [--out DIR] [-o BIN] [--optimize|--plain] [--target-cpu PROFILE|--native]"
       exit 0
       ;;
     *)
@@ -83,6 +104,9 @@ if ((OPT == 1)); then
   LINK_FLAGS=(--optimize)
   BUILD_FLAGS=(-O)
 fi
+if [[ -n "$TARGET_CPU" ]]; then
+  BUILD_FLAGS+=(--target-cpu "$TARGET_CPU")
+fi
 
 "$RUL" link "${LINK_FLAGS[@]}" \
   "$ENZY_ROOT/src/wire/enzy_wire.rul" \
@@ -99,4 +123,4 @@ fi
   --entry app::main
 
 "$RUL" build "${BUILD_FLAGS[@]}" "$OUT_DIR/enzy_orders.rl" -o "$BIN_OUT"
-echo "[enzy-bench] Built $BIN_OUT ($(wc -c < "$BIN_OUT") bytes)"
+echo "[enzy-bench] Built $BIN_OUT ($(wc -c < "$BIN_OUT") bytes, target-cpu=${TARGET_CPU:-baseline})"

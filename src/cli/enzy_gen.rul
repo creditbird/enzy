@@ -14599,6 +14599,9 @@ $f150_t1 = Add %rec 3
 # if scheme == 0:
 $f150_m2 = CmpEq %scheme 0
 If $f150_m2
+  # Public route: still clear any previous request's auth state before handler.
+  $f150_c0 = Call 127(0)  # _def
+  $f150_c1 = Call 123(60666413056023)  # _line(L("Call enzy_auth::clear()"))
   # return 0
   Return 0
 End
@@ -15418,10 +15421,7 @@ $f163_v5 = Call 123(20422569492494)  # _line
 $f163_v6 = Call 123(60614873448460)  # _line
 # tb(G_SSA, 0)
 RegionStore i64x1 2 21 0
-# _def(0)
-$f163_v7 = Call 127(0)  # _def
-# _line(L("Call enzy_auth::clear()"))
-$f163_v8 = Call 123(60666413056023)  # _line
+# Auth state is cleared per matched route (check_* clears on entry; scheme="none" emits clear()).
 # v = _def(0)
 %v = Call 127(0)  # _def
 # _line(L("RegionLoad i64x1 1 %ctx"))
