@@ -2,7 +2,7 @@
 
 # Enzy
 
-Web framework nối dây lúc build và bộ truy vấn SQL kiểm chứng tĩnh cho [Rul](https://github.com/rul-lang/rul) — bảng kết nối slab không cấp phát động, vòng lặp pull, một binary gốc duy nhất.
+Web framework nối dây lúc build và bộ truy vấn SQL kiểm chứng tĩnh cho [Rul](https://github.com/rul-lang/rul) — reactor slab không cấp phát động (`io_uring` + dự phòng `epoll`), vòng lặp pull, một binary gốc duy nhất.
 
 [English](./README.md) · **Tiếng Việt**
 
@@ -39,8 +39,8 @@ ENZY_PG_CONTAINER=<pg18-container> ./scripts/test-sql-db.sh sqlite postgres
 
 1. **Tầng Runtime Pull không chặn (`5` region cho toàn bộ framework)**:
    - `enzy_wire` (`cap 0x0`, 2 region): Bộ phân tích HTTP/1.1, giải mã `Transfer-Encoding: chunked`, `Expect: 100-continue`, tách `:param` / query và bộ ghi JSON UTF-8 an toàn.
-   - `enzy_auth` (`cap 0x0`, 1 region): Đối chiếu API-key / Bearer / HS256 JWT hằng thời gian, kiểm tra quyền RBAC, xoay khoá bí mật và giới hạn tần suất cửa sổ trượt theo khoá hoặc tenant.
-   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`, 2 region): Vòng lặp `epoll` đơn luồng dạng Pull quản lý tối đa `448` kết nối keep-alive và `128` slot request (`126` thường + `2` để dành cho `/health` và `/ready`), kiểm soát luồng ghi `EPOLLOUT` không chặn, `defer`/`resume`, đầu cắm `eventfd` đánh thức tuỳ chọn và tự hãm nhận kết nối khi chạm ngưỡng FD ảo.
+   - `enzy_auth` (`cap 0x0`, 1 region): Đối chiếu API-key / Bearer / HS256 JWT hằng thời gian bằng lệnh phần cứng `SHA-NI` kèm xoá sạch vùng nhớ mật mã `wipe_sha` (`92.55 ns/call`), kiểm tra quyền RBAC, xoay khoá bí mật và giới hạn tần suất cửa sổ trượt theo khoá hoặc tenant.
+   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`, 2 region): Reactor đơn luồng `io_uring` (tự động lùi về `epoll` khi đặt `RUL_IO_URING=0`) với gom lô thích ứng không chờ, quản lý tối đa `448` kết nối keep-alive và `128` slot request (`126` thường + `2` để dành cho `/health` và `/ready`), kiểm soát luồng ghi không chặn, `defer`/`resume`, đầu cắm `eventfd` đánh thức tuỳ chọn và tự hãm nhận kết nối khi chạm ngưỡng FD ảo.
 2. **Nối dây lúc Build & OpenAPI (`enzy gen`, `enzy build`)**:
    - Công cụ dòng lệnh Rul thuần thống nhất (`build/enzy`, `11/64` region, `cap 0x138`, 0 FFI).
    - Quét chú thích `# @schema`, `# @route`, `# @auth`, `# @body` cùng các móc vòng đời (`# @init`, `# @idle`, `# @wakeup`, `# @idempotency_begin`, `# @idempotency_end`, `# @audit`) trên các tệp `.rul` nghiệp vụ.
@@ -88,17 +88,28 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Benchmark hiệu năng (v0.1.0, đối đầu 5 bên trên 1 nhân CPU)
+## Benchmark hiệu năng (Thế hệ v2, đối đầu 5 bên trên 1 nhân CPU)
 
-Đo xen kẽ tái lập trên đúng 1 nhân CPU khoá cứng (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, xác thực `X-API-Key` SHA-256 hằng thời gian + RBAC + kiểm schema JSON, 5 vòng xoay vòng, `33,09 triệu` request, `0` lỗi; báo cáo đầy đủ tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+Đo xen kẽ tái lập trên đúng 1 nhân CPU khoá cứng (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, xác thực `X-API-Key` SHA-256 hằng thời gian + RBAC + kiểm schema JSON, 5 vòng xoay vòng, `47,73 triệu` request, `0` lỗi trên cả 5 đối tượng; `enzy 3210bfb5` + `rul main 908eaa29` bật `io_uring` + `--target-cpu=native`; báo cáo đầy đủ tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
 
-| Đối tượng | Kích thước | Khởi động lạnh | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
+| Đối tượng | Kích thước | Khởi động lạnh | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Enzy Thế hệ v2 (Rul thuần)** | **184.3 KiB** | **3.42 ms** (`1.10 ms` đo riêng) | **7.96 MiB** | **168,278 rps** (`p99 0.57 ms`) | **107,610 rps** (`p99 0.96 ms`) | **67,620 rps** (`p99 1.34 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.03 ms | 19.20 MiB | 196,997 rps (`p99 0.50 ms`) | 121,027 rps (`p99 0.80 ms`) | 75,479 rps (`p99 0.98 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.23 ms | 13.29 MiB | 142,274 rps (`p99 0.57 ms`) | 90,975 rps (`p99 0.82 ms`) | 54,570 rps (`p99 1.37 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.29 ms | 70.69 MiB | 119,644 rps (`p99 0.86 ms`) | 66,214 rps (`p99 1.59 ms`) | 36,413 rps (`p99 2.75 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.89 ms | 24.33 MiB | 74,891 rps (`p99 1.88 ms`) | 38,017 rps (`p99 2.39 ms`) | 26,181 rps (`p99 3.66 ms`) |
+
+**Tiến hoá 4 thế hệ (trung vị `c=64` trên 1 nhân CPU khoá cứng, `0` lỗi):**
+
+| Thế hệ | Peak `VmHWM` (max) | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Syscalls/req (`health:c64`) |
 |---|---:|---:|---:|---:|---:|
-| **Enzy v0.1.0 (Rul thuần)** | **136.3 KiB** | **2.63 ms** | **117,116 rps** (`p99 1.04 ms`) | **66,333 rps** (`p99 1.54 ms`) | **44,608 rps** (`p99 2.26 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 16.75 ms | 156,422 rps (`p99 0.74 ms`) | 103,373 rps (`p99 0.96 ms`) | 64,455 rps (`p99 1.37 ms`) |
-| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 4.39 ms | 111,970 rps (`p99 0.98 ms`) | 75,861 rps (`p99 1.27 ms`) | 45,907 rps (`p99 2.04 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 167.92 ms | 98,322 rps (`p99 1.15 ms`) | 56,456 rps (`p99 1.77 ms`) | 31,237 rps (`p99 3.34 ms`) |
-| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 16.58 ms | 63,259 rps (`p99 2.29 ms`) | 33,193 rps (`p99 2.96 ms`) | 20,056 rps (`p99 5.40 ms`) |
+| `v0.1.0` Nền tảng | 108.0 MiB | 117,116 rps | 66,333 rps | 44,608 rps | — |
+| Tầng 1+2 | 7.12 MiB | 159,480 rps | 92,821 rps | 61,592 rps | 4.00 |
+| Tầng 3 | 7.10 MiB | 162,209 rps | 103,159 rps | 64,671 rps | 2.02 (`0.000` clock) |
+| **Thế hệ v2 (`io_uring` + `native`)** | **7.96 MiB** (`0 KiB` huge) | **168,278 rps** (đỉnh **254.7k**) | **107,610 rps** (đỉnh **148.5k**) | **67,620 rps** (đỉnh **92.5k**) | **0.0175** (giảm **115.6×**) |
+
+*(Thắng Rust Axum `+12.2%–23.9%` trên toàn bộ `6/6` kịch bản đa kết nối và `7/9` ô tổng thể, đạt `85.4%–89.6%` hiệu năng C++ `uWebSockets` ở `c=64`, biên dịch `36.99 ms` link+build / `39.50 ms` trọn gói, `0 KiB` `AnonHugePages` dưới `THP=always`, `enzy_auth::check_api_key` `92.55 ns/call` so với OpenSSL `151.7 ns/call`, và `0.0000` syscall `clock_gettime`/req; xem [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) để đọc toàn bộ báo cáo 4 thế hệ và bảng đối chiếu `io_uring` vs `epoll`.)*
 
 ## Trạng thái v0.1.1 & Tài liệu
 
