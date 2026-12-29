@@ -2,7 +2,7 @@
 
 # Enzy
 
-Compile-time wired web framework and offline typed SQL engine for [Rul](https://github.com/rul-lang/rul) — zero-allocation slab reactor, pull loop, single native binary.
+Compile-time wired web framework and offline typed SQL engine for [Rul](https://github.com/rul-lang/rul) — zero-allocation slab reactor (`io_uring` + `epoll` fallback), pull loop, single native binary.
 
 **English** · [Tiếng Việt](./README.vi.md)
 
@@ -39,12 +39,12 @@ ENZY_PG_CONTAINER=<pg18-container> ./scripts/test-sql-db.sh sqlite postgres
 
 1. **Pull-Based Non-Blocking Reactor (`5` runtime regions)**:
    - `enzy_wire` (`cap 0x0`, 2 regions): HTTP/1.1 framing, `Transfer-Encoding: chunked`, `Expect: 100-continue`, `:param` / query decoding, and UTF-8 JSON writers.
-   - `enzy_auth` (`cap 0x0`, 1 region): Constant-time API-key / Bearer / HS256 JWT verification, RBAC scope checks, secret rotation, and sliding-window key/tenant rate limiting.
-   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`, 2 regions): Single-reactor `epoll` slab (`448` concurrent keep-alive connections, `128` request slots: `126` general + `2` reserved for `/health` and `/ready`), non-blocking `EPOLLOUT` backpressure, `defer`/`resume`, optional external `eventfd` wakeup, and virtual-FD watermark throttling.
+   - `enzy_auth` (`cap 0x0`, 1 region): Constant-time API-key / Bearer / HS256 JWT verification with hardware `SHA-NI` + post-hash `wipe_sha` secret scrubbing (`92.55 ns/call`), RBAC scope checks, secret rotation, and sliding-window key/tenant rate limiting.
+   - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`, 2 regions): Single-reactor `io_uring` (with automatic `epoll` fallback via `RUL_IO_URING=0`) slab with adaptive zero-wait batching (`448` concurrent keep-alive connections, `128` request slots: `126` general + `2` reserved for `/health` and `/ready`), non-blocking write backpressure, `defer`/`resume`, optional external `eventfd` wakeup, and virtual-FD watermark throttling.
 2. **Compile-Time Framework Wiring & OpenAPI (`enzy gen`, `enzy build`)**:
    - Unified pure-Rul CLI (`build/enzy`, `11/64` regions, `cap 0x138`, zero FFI).
    - Scans `# @schema`, `# @route`, `# @auth`, `# @body`, and lifecycle hooks (`# @init`, `# @idle`, `# @wakeup`, `# @idempotency_begin`, `# @idempotency_end`, `# @audit`) across application `.rul` files.
-   - Emits the application-owned pull entrypoint (`enzy_entry.gen.rul`), optional `stdlib/json_tape` request-body validator (`enzy_schema.gen.rul`), OpenAPI 3.1.0 (`openapi.json`) and Scalar API Reference HTML (`docs.html`) via `rul-ext/openapi`, and a deterministic `build.sh` in topological module order.
+   - Emits the application-owned pull entrypoint (`enzy_entry.gen.rul`), optional `stdlib/json_tape` request-body validator (`enzy_schema.gen.rul`), OpenAPI 3.1.0 (`openapi.json`) and Scalar API Reference HTML (`docs.html`) via `rul-ext/openapi`, and a deterministic `build.sh` in topological module order (supporting opt-in `--target-cpu=native`).
 3. **Offline Typed SQL (`enzy sql`, zero ORM)**:
    - Verifies `queries.sql` offline against `schema.sql` without opening a database and generates parameterized `$1..$N` typed `db::*` functions (`:one`, `:many`, `:exec`) for SQLite (`stdlib/sqlite_stmt`) and pure-Rul PostgreSQL (`rul-ext/pg`).
    - Uses `1` shared runtime region (`dbrt.st`) and allocates `0` regions per generated query module.
@@ -88,19 +88,28 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Benchmarks (5-Way Single-Core, Tier 3)
+## Benchmarks (5-Way Single-Core, Gen v2)
 
-Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `43.82M` requests, `0` errors across all 5 targets; `enzy 24d5ad13` + `rul main 67cda51e`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `47.73M` requests, `0` errors across all 5 targets; `enzy 3210bfb5` + `rul main 908eaa29` with `io_uring` + `--target-cpu=native`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
 
 | Target | Artifact Size | Cold Start | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy (pure Rul, Tier 3)** | **172.3 KiB** | **4.25 ms** (`1.54 ms` best) | **7.1 MiB** | **162,209 rps** (`p99 0.63 ms`) | **103,159 rps** (`p99 0.88 ms`) | **64,671 rps** (`p99 1.17 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 15.82 ms | 17.5 MiB | 197,795 rps (`p99 0.57 ms`) | 118,905 rps (`p99 0.85 ms`) | 71,433 rps (`p99 1.32 ms`) |
-| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.76 ms | 12.2 MiB | 140,780 rps (`p99 0.64 ms`) | 88,974 rps (`p99 0.84 ms`) | 52,723 rps (`p99 1.55 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 42.85 ms | 68.3 MiB | 114,632 rps (`p99 1.01 ms`) | 65,761 rps (`p99 1.60 ms`) | 37,759 rps (`p99 2.41 ms`) |
-| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 5.97 ms | 23.8 MiB | 72,541 rps (`p99 2.08 ms`) | 38,696 rps (`p99 2.32 ms`) | 26,053 rps (`p99 3.38 ms`) |
+| **Enzy Gen v2 (pure Rul)** | **184.3 KiB** | **3.42 ms** (`1.10 ms` dedicated) | **7.96 MiB** | **168,278 rps** (`p99 0.57 ms`) | **107,610 rps** (`p99 0.96 ms`) | **67,620 rps** (`p99 1.34 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.03 ms | 19.20 MiB | 196,997 rps (`p99 0.50 ms`) | 121,027 rps (`p99 0.80 ms`) | 75,479 rps (`p99 0.98 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.23 ms | 13.29 MiB | 142,274 rps (`p99 0.57 ms`) | 90,975 rps (`p99 0.82 ms`) | 54,570 rps (`p99 1.37 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.29 ms | 70.69 MiB | 119,644 rps (`p99 0.86 ms`) | 66,214 rps (`p99 1.59 ms`) | 36,413 rps (`p99 2.75 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.89 ms | 24.33 MiB | 74,891 rps (`p99 1.88 ms`) | 38,017 rps (`p99 2.39 ms`) | 26,181 rps (`p99 3.66 ms`) |
 
-*(Beats Rust Axum on all `9/9` cells by `+2.6%–22.7%`, reaches `80.1%–93.0%` of C++ `uWebSockets` across all `9/9` cells, compiles in `34.31 ms` link+build / `40.79 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, and `0.000` `clock_gettime` syscalls/req (`2.02 / 5.04 / 10.16` total syscalls/req at `c=64`); see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the full `v0.1.0` → Tier 1 → Tier 1+2 → Tier 3 breakdown.)*
+**4-Generation Progression (`c=64` medians, 1 pinned CPU core, `0` errors):**
+
+| Milestone | Peak `VmHWM` (max) | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Syscalls/req (`health:c64`) |
+|---|---:|---:|---:|---:|---:|
+| `v0.1.0` Baseline | 108.0 MiB | 117,116 rps | 66,333 rps | 44,608 rps | — |
+| Tier 1+2 | 7.12 MiB | 159,480 rps | 92,821 rps | 61,592 rps | 4.00 |
+| Tier 3 | 7.10 MiB | 162,209 rps | 103,159 rps | 64,671 rps | 2.02 (`0.000` clock) |
+| **Gen v2 (`io_uring` + `native`)** | **7.96 MiB** (`0 KiB` huge) | **168,278 rps** (peak **254.7k**) | **107,610 rps** (peak **148.5k**) | **67,620 rps** (peak **92.5k**) | **0.0175** (`115.6×` less) |
+
+*(Beats Rust Axum by `+12.2%–23.9%` on all `6/6` concurrent cells and `7/9` cells overall, reaches `85.4%–89.6%` of C++ `uWebSockets` at `c=64`, compiles in `36.99 ms` link+build / `39.50 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `92.55 ns/call` vs OpenSSL `151.7 ns/call`, and `0.0000` `clock_gettime` syscalls/req; see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 4-generation report and `io_uring` vs `epoll` syscall breakdown.)*
 
 ## Status (v0.1.1) & Documentation
 
