@@ -45,7 +45,9 @@ Every function declares the full region set of its module, `Owned -> Owned`, whe
 |---|---|
 | `0 .. 851968` | App static area, written once after `init`: literals, tenant ids, header names |
 | `851968 .. 983040` | Static area of the code that `enzy` generates |
-| `983040 .. 1048576` | Framework scratch, never kept from one call to the next |
+| `983040 .. 1048064` | Framework scratch, never kept from one call to the next (low scratch starting at `983040`, disjoint from the templates and `interim()` below) |
+| `1048064 .. 1048314` | Pre-built HTTP/1.1 keep-alive JSON response header templates: `1048064 .. 1048181` (117 B `200 OK`, with 37 B `Date:` at `1048081 .. 1048118`) and `1048192 .. 1048314` (122 B `201 Created`, with 37 B `Date:` at `1048214 .. 1048251`), initialized by `enzy_wire::init()` and refreshed once per second by `enzy_wire::tick(now_s)` |
+| `1048551 .. 1048576` | `enzy_wire::interim()` static buffer (25 B, `HTTP/1.1 100 Continue\r\n\r\n`), disjoint from the template range (`1048064 .. 1048314`) and low scratch (`983040 .. 1048064`) |
 | `1048576 + slot * 16384`, first 6144 bytes | Fast-slot request bytes as received (`slot` in `0..128`, 2 MiB total); chunked bodies are decoded in place |
 | same fast slot, next 2048 bytes | Fast-slot decoded path segments and query values |
 | same fast slot, next 8192 bytes | Fast-slot response: headers up to 4096, body up to 4096 |
@@ -87,14 +89,14 @@ The framework does not use `Host`: it only answers 400 when the value holds a by
 
 | Function | Returns | Meaning |
 |---|---|---|
-| `init()` | 0 | Creates `enzy.buf` and `enzy.meta` and loads defaults. Must run before any other call and before the app writes to its static area. |
+| `init()` | 0 | Creates `enzy.buf` and `enzy.meta`, loads defaults, and initializes the `Date` header and pre-built `200 OK` / `201 Created` JSON response header templates (`1048064 .. 1048314`). Must run before any other call and before the app writes to its static area. |
 | `config(opt, value)` | 0 / -1 | `1` max body bytes (default and ceiling 507904). |
-| `tick(now_s)` | 0 | Reactor only. Refreshes the `Date` header, which is rebuilt once per second. |
+| `tick(now_s)` | 0 | Reactor only. Refreshes the `Date` header and the pre-built `200 OK` / `201 Created` JSON response header templates (`1048064 .. 1048314`, with `Date:` at `1048081 .. 1048118` and `1048214 .. 1048251`), rebuilt once per second. |
 | `reset(ctx, rx_off)` | 0 | Reactor only. Starts a new request at `rx_off`, counted from the start of the active receive buffer (fast slot or promoted large cell). Releases a large cell held only for decoded/response data when the receive buffer is still in the fast slot. |
 | `feed(ctx, n)` | code | Reactor only. `n` new bytes were appended after the ones already seen. `0` need more, `1` request complete, `2` headers complete, no body byte has arrived and an HTTP/1.1 client waits for `100 Continue` (returned once), negative: `-status` to answer with before closing. When a request outgrows the 6144-byte fast receive buffer, `feed` promotes it to a pooled 524288-byte receive buffer and re-parses from offset 0 (`-503` if the pool is empty). A request that started at offset 0 of the large cell and filled its 524288 bytes without being complete gets `-413`; one that started later gets `0`, and the reactor moves it to the front before reading more. The bytes of an incomplete request are never rewritten, so after the move `reset` and `feed` can read them again. |
 | `release(ctx)` | 0 | Reactor only. Returns any pooled large cell held by the slot and resets its receive, decoded, and response buffer pointers to the fast slot. |
 | `consumed(ctx)` | bytes | Reactor only. Raw bytes used by the completed request; the next pipelined request starts there. |
-| `interim()` | span | Reactor only. The bytes `HTTP/1.1 100 Continue\r\n\r\n`. |
+| `interim()` | span | Reactor only. The 25 bytes `HTTP/1.1 100 Continue\r\n\r\n` at `enzy.buf[1048551 .. 1048576]`. |
 | `finish(ctx)` | span | Reactor only. Back-fills status line, headers and `Content-Length`; returns everything to send. |
 | `path_eq(ctx, literal)` | 1 / 0 | Whole raw path equals `literal`. |
 | `segments(ctx)` | count | Number of path segments. Empty ones count: `/` has 0, `/a` has 1, `/a/` has 2 and the last is empty. `17` when there are more than 16. The split happens before percent-decoding, so `%2F` never splits. |

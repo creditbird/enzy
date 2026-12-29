@@ -805,11 +805,24 @@ local %q = 0
 local %c = 1
 local %k = 2
 
-%k = Call 31(%q, %c)
-$get_m1 = CmpLt %k 0
-If $get_m1
+$get_rl = RegionLen i64x1 4
+$get_z = CmpEq $get_rl 0
+If $get_z
   Return 0
 End
+$get_cq = RegionLoad i64x1 4 2
+$get_mq = CmpEq $get_cq %q
+$get_nq = MaskNot $get_mq
+$get_act = RegionLoad i64x1 4 8
+$get_nact = CmpEq $get_act 0
+$get_bad = MaskOr $get_nq $get_nact
+If $get_bad
+  Return 0
+End
+$get_rb = RegionLoad i64x1 4 4
+$get_rb2 = Add $get_rb 2
+$get_c2 = Shl %c 1
+%k = Add $get_rb2 $get_c2
 $get_t2 = RegionLoad i64x1 4 %k
 Return $get_t2
 End 0
@@ -864,13 +877,25 @@ local %q = 0
 local %c = 1
 local %k = 2
 
-%k = Call 31(%q, %c)
-$len_m1 = CmpLt %k 0
-If $len_m1
+$len_rl = RegionLen i64x1 4
+$len_z = CmpEq $len_rl 0
+If $len_z
   Return -8
 End
-$len_t3 = Add %k 1
-$len_t2 = RegionLoad i64x1 4 $len_t3
+$len_cq = RegionLoad i64x1 4 2
+$len_mq = CmpEq $len_cq %q
+$len_nq = MaskNot $len_mq
+$len_act = RegionLoad i64x1 4 8
+$len_nact = CmpEq $len_act 0
+$len_bad = MaskOr $len_nq $len_nact
+If $len_bad
+  Return -8
+End
+$len_rb = RegionLoad i64x1 4 4
+$len_rb3 = Add $len_rb 3
+$len_c2 = Shl %c 1
+%k = Add $len_rb3 $len_c2
+$len_t2 = RegionLoad i64x1 4 %k
 Return $len_t2
 End 0
 
@@ -1210,8 +1235,16 @@ If $need_m4
   _ = Call 14(-5)
   Return 0
 End
-$need_t5 = Rem %q 63
-%slot = Sub 63 $need_t5
+$need_lt0 = CmpLt %q 0
+$need_lt63 = CmpLt %q 63
+$need_ge0 = MaskNot $need_lt0
+$need_fast = MaskAnd $need_ge0 $need_lt63
+If $need_fast
+  %slot = Sub 63 %q
+Else
+  $need_t5 = Rem %q 63
+  %slot = Sub 63 $need_t5
+End
 RegionStore i64x1 4 7 %slot
 %sc0 = 0
 $need_t7 = Add 96 %slot
@@ -1645,11 +1678,24 @@ local %q = 0
 local %c = 1
 local %k = 2
 
-%k = Call 31(%q, %c)
-$off_m1 = CmpLt %k 0
-If $off_m1
+$off_rl = RegionLen i64x1 4
+$off_z = CmpEq $off_rl 0
+If $off_z
   Return -8
 End
+$off_cq = RegionLoad i64x1 4 2
+$off_mq = CmpEq $off_cq %q
+$off_nq = MaskNot $off_mq
+$off_act = RegionLoad i64x1 4 8
+$off_nact = CmpEq $off_act 0
+$off_bad = MaskOr $off_nq $off_nact
+If $off_bad
+  Return -8
+End
+$off_rb = RegionLoad i64x1 4 4
+$off_rb2 = Add $off_rb 2
+$off_c2 = Shl %c 1
+%k = Add $off_rb2 $off_c2
 $off_tb = RegionLoad i64x1 4 9
 $off_rel = RegionLoad i64x1 4 %k
 $off_res = Add $off_tb $off_rel
