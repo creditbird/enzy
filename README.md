@@ -88,19 +88,19 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Benchmarks (5-Way Single-Core, Tier 1+2)
+## Benchmarks (5-Way Single-Core, Tier 3)
 
-Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `42.44M` requests, `0` errors; `enzy 0c0e3338` + `rul main b38d711e`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `43.82M` requests, `0` errors across all 5 targets; `enzy 24d5ad13` + `rul main 67cda51e`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
 
 | Target | Artifact Size | Cold Start | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy (pure Rul, Tier 1+2)** | **192.3 KiB** | **1.64 ms** | **7.1 MiB** | **159,480 rps** (`p99 0.68 ms`) | **92,821 rps** (`p99 0.94 ms`) | **61,592 rps** (`p99 1.62 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.05 ms | 15.3 MiB | 194,732 rps (`p99 0.60 ms`) | 118,511 rps (`p99 0.87 ms`) | 68,694 rps (`p99 1.48 ms`) |
-| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.25 ms | 11.6 MiB | 139,219 rps (`p99 0.69 ms`) | 88,625 rps (`p99 1.07 ms`) | 49,388 rps (`p99 1.70 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 35.28 ms | 80.6 MiB | 117,226 rps (`p99 0.93 ms`) | 65,322 rps (`p99 1.55 ms`) | 35,789 rps (`p99 2.97 ms`) |
-| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.86 ms | 24.1 MiB | 74,289 rps (`p99 2.00 ms`) | 38,637 rps (`p99 2.27 ms`) | 25,903 rps (`p99 3.65 ms`) |
+| **Enzy (pure Rul, Tier 3)** | **172.3 KiB** | **4.25 ms** (`1.54 ms` best) | **7.1 MiB** | **162,209 rps** (`p99 0.63 ms`) | **103,159 rps** (`p99 0.88 ms`) | **64,671 rps** (`p99 1.17 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 15.82 ms | 17.5 MiB | 197,795 rps (`p99 0.57 ms`) | 118,905 rps (`p99 0.85 ms`) | 71,433 rps (`p99 1.32 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.76 ms | 12.2 MiB | 140,780 rps (`p99 0.64 ms`) | 88,974 rps (`p99 0.84 ms`) | 52,723 rps (`p99 1.55 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.6 KiB | 42.85 ms | 68.3 MiB | 114,632 rps (`p99 1.00 ms`) | 65,761 rps (`p99 1.59 ms`) | 37,759 rps (`p99 2.41 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 5.97 ms | 23.8 MiB | 72,541 rps (`p99 2.08 ms`) | 38,696 rps (`p99 2.32 ms`) | 26,053 rps (`p99 3.38 ms`) |
 
-*(Tier 1 alone on stock `rul 1.3.3` — `38.52M` requests, `0` errors: `176.3 KiB` ELF, `2.20 ms` cold start, `128.8k / 74.2k / 49.2k` rps at `c=64`; see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the full `v0.1.0` → Tier 1 → Tier 1+2 breakdown.)*
+*(Beats Rust Axum on all `9/9` cells by `+2.6%–22.7%`, reaches `80.1%–93.0%` of C++ `uWebSockets` across all `9/9` cells, compiles in `34.31 ms` link+build / `40.79 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, and `0.000` `clock_gettime` syscalls/req (`2.02 / 5.04 / 10.16` total syscalls/req at `c=64`); see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the full `v0.1.0` → Tier 1 → Tier 1+2 → Tier 3 breakdown.)*
 
 ## Status (v0.1.1) & Documentation
 
