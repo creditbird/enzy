@@ -243,7 +243,7 @@ Medians across 5 rounds (`Peak VmHWM` reports both the 5-round median and the ma
 ## Engineering Observations & Caveats
 
 1. **Pure-Rul HTTP/SQL/JSON hot-path tuning lifts every single cell (`c=1`, `c=16`, `c=64`)**:
-   - Eliminating per-request header/date formatting overhead via pre-built keep-alive templates, single-pass `enzy_wire` parsing, inlined `enzy_sql_rt_sqlite` slot lookups, and ASCII fast-path `stdlib/json_tape` scanning adds **`+8.0%` to `+8.9%`** across all three `c=64` medians over Gen v2 (`183.2k` / `116.4k` / `73.1k` RPS) and **`+7.0%` to `+9.7%`** at `c=1`, with zero compiler or runtime changes.
+   - Eliminating per-request header/date formatting overhead via pre-built keep-alive templates, single-pass `enzy_wire` parsing, inlined `enzy_sql_rt_sqlite` slot lookups, and ASCII fast-path `stdlib/json_tape` scanning adds **`+8.0%` to `+8.9%`** across all three `c=64` medians over Gen v2 (`183.2k` / `116.4k` / `73.1k` RPS) and **`+6.9%` to `+9.7%`** at `c=1`, with zero compiler or runtime changes.
    - At `c=64`, `io_uring` amortizes network I/O to **`0.0156–0.0158` `io_uring_enter`/req** (`0.0165` total syscalls/req on `GET /health`, `122.6×` fewer kernel transitions than `epoll`, `0` `read`/`sendto` on DB endpoints, `0.0000` `clock_gettime`/req). Users running on kernels without `io_uring` automatically fall back to `epoll` (or can force it with `RUL_IO_URING=0`).
 2. **Enzy vs Rust Axum (`9/9` sweep: `+4.4%` to `+34.6%`)**:
    - Enzy now beats Tokio `current_thread` + Axum on **every single cell** (`+4.4%–11.3%` at `c=1`, `+22.5%–33.9%` at `c=16`, `+26.6%–34.6%` at `c=64`) while using **`43.2%` less peak RAM** (`7.70 MiB` vs `13.57 MiB` max `VmHWM`) and producing a **`6.9×` smaller binary** (`192.3 KiB` vs `1.29 MiB`).

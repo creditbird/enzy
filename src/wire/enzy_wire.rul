@@ -3798,13 +3798,15 @@ End
 # used = _get(ctx, F_RLEN)
 $f42_t5 = Add %ctx 25
 %used = RegionLoad i64x1 1 $f42_t5
-# Fast path: n >= 0 and used + n <= FAST_BODY (4096)
+# Fast path: 0 <= n <= FAST_BODY - used (subtraction avoids signed i64 overflow)
 $f42_n0 = CmpLt %n 0
 $f42_n0ok = MaskNot $f42_n0
 If $f42_n0ok
-  $f42_nxt = Add %used %n
-  $f42_le4k = CmpLt $f42_nxt 4097
+  $f42_rem = Sub 4096 %used
+  $f42_gt4k = CmpGt %n $f42_rem
+  $f42_le4k = MaskNot $f42_gt4k
   If $f42_le4k
+    $f42_nxt = Add %used %n
     RegionStore i64x1 1 $f42_t5 $f42_nxt
     $f42_ftxb = Add %ctx 254
     %tx = RegionLoad i64x1 1 $f42_ftxb
