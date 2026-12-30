@@ -804,9 +804,30 @@ $f42_m21 = MaskNot $f42_m20
 If $f42_m21
   $f42_z22 = Div 1 0
 End
+# _is(CTX, PAIR(W_500))
+$f42_v23 = Call 32(1024, 6107443495123)  # _is
+# Regression: signed i64 overflow in _room fast path (used >= 1, n = i64::MAX)
+# _go(PAIR(P_GETREQ))
+$f42_v24 = Call 33(3431678869531)  # _go
+# begin(CTX, 200, 2)
+$f42_v25 = Call enzy_wire::begin(1024, 200, 2)
+# check(w_byte(CTX, 123) == 0)
+$f42_t26 = Call enzy_wire::w_byte(1024, 123)
+$f42_m27 = CmpEq $f42_t26 0
+$f42_m28 = MaskNot $f42_m27
+If $f42_m28
+  $f42_z29 = Div 1 0
+End
+# check(tx_reserve(CTX, 9223372036854775807) == -1)
+$f42_t30 = Call enzy_wire::tx_reserve(1024, 9223372036854775807)
+$f42_m31 = CmpEq $f42_t30 -1
+$f42_m32 = MaskNot $f42_m31
+If $f42_m32
+  $f42_z33 = Div 1 0
+End
 # return _is(CTX, PAIR(W_500))
-$f42_t23 = Call 32(1024, 6107443495123)  # _is
-Return $f42_t23
+$f42_t34 = Call 32(1024, 6107443495123)  # _is
+Return $f42_t34
 End 0
 
 # _errors()

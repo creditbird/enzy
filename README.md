@@ -88,28 +88,29 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Benchmarks (5-Way Single-Core, Gen v2)
+## Benchmarks (5-Way Single-Core, Gen v2.1 (Pure-Rul))
 
-Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `47.73M` requests, `0` errors across all 5 targets; `enzy 3210bfb5` + `rul main 908eaa29` with `io_uring` + `--target-cpu=native`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `49.94M` requests, `0` errors across all 5 targets; `enzy d1045817` + `rul main 9611a26` with pure-Rul `enzy_wire`/`enzy_sql_rt_sqlite`/`stdlib/json_tape` optimizations, `io_uring`, and `--target-cpu=native`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
 
 | Target | Artifact Size | Cold Start | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy Gen v2 (pure Rul)** | **184.3 KiB** | **3.42 ms** (`1.10 ms` dedicated) | **7.96 MiB** | **168,278 rps** (`p99 0.57 ms`) | **107,610 rps** (`p99 0.96 ms`) | **67,620 rps** (`p99 1.34 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.03 ms | 19.20 MiB | 196,997 rps (`p99 0.50 ms`) | 121,027 rps (`p99 0.80 ms`) | 75,479 rps (`p99 0.98 ms`) |
-| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.23 ms | 13.29 MiB | 142,274 rps (`p99 0.57 ms`) | 90,975 rps (`p99 0.82 ms`) | 54,570 rps (`p99 1.37 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.29 ms | 70.69 MiB | 119,644 rps (`p99 0.86 ms`) | 66,214 rps (`p99 1.59 ms`) | 36,413 rps (`p99 2.75 ms`) |
-| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.89 ms | 24.33 MiB | 74,891 rps (`p99 1.88 ms`) | 38,017 rps (`p99 2.39 ms`) | 26,181 rps (`p99 3.66 ms`) |
+| **Enzy Gen v2.1 (Pure-Rul)** | **192.3 KiB** | **1.65 ms** (`1.14 ms` dedicated) | **7.70 MiB** | **183,197 rps** (`p99 0.51 ms`) | **116,362 rps** (`p99 0.75 ms`) | **73,051 rps** (`p99 1.35 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 3.98 ms | 19.12 MiB | 206,317 rps (`p99 0.48 ms`) | 123,714 rps (`p99 0.60 ms`) | 73,422 rps (`p99 1.19 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 1.57 ms | 13.57 MiB | 143,197 rps (`p99 0.54 ms`) | 91,914 rps (`p99 0.79 ms`) | 54,280 rps (`p99 1.56 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 21.80 ms | 70.67 MiB | 122,242 rps (`p99 0.75 ms`) | 66,563 rps (`p99 1.36 ms`) | 38,249 rps (`p99 2.47 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.81 ms | 24.17 MiB | 75,202 rps (`p99 1.91 ms`) | 38,896 rps (`p99 2.26 ms`) | 26,823 rps (`p99 3.28 ms`) |
 
-**4-Generation Progression (`c=64` medians, 1 pinned CPU core, `0` errors):**
+**5-Generation Progression (`c=64` medians, 1 pinned CPU core, `0` errors):**
 
 | Milestone | Peak `VmHWM` (max) | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Syscalls/req (`health:c64`) |
 |---|---:|---:|---:|---:|---:|
 | `v0.1.0` Baseline | 108.0 MiB | 117,116 rps | 66,333 rps | 44,608 rps | — |
 | Tier 1+2 | 7.12 MiB | 159,480 rps | 92,821 rps | 61,592 rps | 4.00 |
 | Tier 3 | 7.10 MiB | 162,209 rps | 103,159 rps | 64,671 rps | 2.02 (`0.000` clock) |
-| **Gen v2 (`io_uring` + `native`)** | **7.96 MiB** (`0 KiB` huge) | **168,278 rps** (peak **254.7k**) | **107,610 rps** (peak **148.5k**) | **67,620 rps** (peak **92.5k**) | **0.0175** (`115.6×` less) |
+| Gen v2 (`io_uring` + `native`) | 7.96 MiB (`0 KiB` huge) | 168,278 rps (peak 254.7k) | 107,610 rps (peak 148.5k) | 67,620 rps (peak 92.5k) | 0.0175 (`115.6×` less) |
+| **Gen v2.1 (Pure-Rul)** | **7.70 MiB** (`0 KiB` huge) | **183,197 rps** (peak **281.4k**) | **116,362 rps** (peak **175.7k**) | **73,051 rps** (peak **100.9k**) | **0.0165** (`122.6×` less) |
 
-*(Beats Rust Axum by `+12.2%–23.9%` on all `6/6` concurrent cells and `7/9` cells overall, reaches `85.4%–89.6%` of C++ `uWebSockets` at `c=64`, compiles in `36.99 ms` link+build / `39.50 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `92.55 ns/call` vs OpenSSL `151.7 ns/call`, and `0.0000` `clock_gettime` syscalls/req; see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 4-generation report and `io_uring` vs `epoll` syscall breakdown.)*
+*(Beats Rust Axum by `+4.4%–34.6%` on all `9/9` cells — `+26.6%–34.6%` at `c=64` — reaches `88.8%–99.5%` of C++ `uWebSockets` at `c=64`, compiles in `35.13 ms` link+build / `37.29 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `92.55 ns/call` vs OpenSSL `151.7 ns/call`, and `0.0000` `clock_gettime` syscalls/req; see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 5-generation report and `io_uring` vs `epoll` syscall breakdown.)*
 
 ## Status (v0.1.1) & Documentation
 
