@@ -47,8 +47,8 @@ export func sch::init 13
 export func sch::validate 14
 
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
-proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
 proof auto rule=region_decl target=2 lo=0 hi=4194304 witness=u8:plain
 proof auto rule=region_decl target=3 lo=0 hi=4194304 witness=i64:plain
 proof auto rule=region_decl target=4 lo=0 hi=4194304 witness=u8:plain

@@ -10,8 +10,10 @@ Exit status is 0 when every test passes.
 
 import argparse
 import json
+import os
 import random
 import select
+import signal
 import socket
 import struct
 import subprocess
@@ -80,6 +82,16 @@ class Server:
         c = Client(self.port, rcvbuf, mss)
         self.clients.append(c)
         return c
+
+    def stop(self):
+        """Suspends the server and returns once it has stopped, so that everything sent
+        before resume() reaches it in the same turn."""
+        self.proc.send_signal(signal.SIGSTOP)
+        _, status = os.waitpid(self.proc.pid, os.WUNTRACED)
+        check(os.WIFSTOPPED(status), "server exited")
+
+    def resume(self):
+        self.proc.send_signal(signal.SIGCONT)
 
     def stderr(self):
         self.log.seek(0)
@@ -644,19 +656,21 @@ def health_among(c, busy):
 
 def test_reserved_slots_are_shared():
     """Two connections that pipeline health checks cannot keep both reserved slots."""
-    with Server() as srv:
-        held = hold(srv, 126)
-        busy = [Busy(srv, "/health"), Busy(srv, "/health")]
-        kept = srv.client()
-        for _ in range(8):
-            for c in (kept, srv.client()):
-                pump(busy, 0.1)
-                expect(health_among(c, busy), 200, b"ok")
-        ended = busy[0].ended + busy[1].ended
-        check(ended and set(ended) == {200}, "last answers of the connections closed: %r" % ended)
-        for b in busy:
-            b.c.close()
-        release(srv, held)
+    # The server writes the answer to the second one in one call, with a keep-alive header.
+    for path in ("/health", "/ready?plain=1"):
+        with Server() as srv:
+            held = hold(srv, 126)
+            busy = [Busy(srv, path), Busy(srv, path)]
+            kept = srv.client()
+            for _ in range(8):
+                for c in (kept, srv.client()):
+                    pump(busy, 0.1)
+                    expect(health_among(c, busy), 200, b"ok")
+            ended = busy[0].ended + busy[1].ended
+            check(ended and set(ended) == {200}, "last answers of the connections closed: %r" % ended)
+            for b in busy:
+                b.c.close()
+            release(srv, held)
 
 
 def test_reserved_slots_stalled_while_busy():
@@ -751,7 +765,8 @@ def test_auth_and_rate_limit():
 # 12
 def test_next_event_over_one_million_turns():
     """Over 1,000,000 non-completing reads inside one next_event() call must not trap."""
-    with Server("6=5000") as srv:
+    # On a busy machine the writes below can take longer than the default body deadline of 30 s.
+    with Server("2=600000", "6=5000") as srv:
         head = request_bytes("POST", "/echo", [("Content-Length", "500000")], length=False)
         sends = []
         for _ in range(4):
@@ -813,6 +828,10 @@ def test_drain_and_stat8():
         partial = srv.client()
         partial.send(request_bytes("POST", "/echo", [("Content-Length", "5")], length=False) + b"he")
 
+        # The same with a response that the server writes in one call, with a keep-alive header.
+        fast = srv.client()
+        fast.send(b"GET /plain HTTP/1.1\r\nHo")
+
         # Second drain request started before first drain() to test idempotency.
         drain2 = srv.client()
         drain2.send(b"POST /dr")
@@ -863,6 +882,11 @@ def test_drain_and_stat8():
         check(st_p == 200 and body_p == b"hello", "partial echo failed: %d %r" % (st_p, body_p))
         check(hdr_p.get("connection") == "close", "partial response missing Connection: close")
         partial.eof(seconds=2)
+
+        fast.send(b"st: test\r\n\r\n")
+        headers = expect(fast.response(), 200, b'{"ok":true}')
+        check(headers.get("connection") == "close", "response written in one call missing Connection: close")
+        fast.eof()
 
         # (c) Half-sent releaser + deferred ST_DEFER both complete with Connection: close.
         releaser.send(b"st: test\r\n\r\n")
@@ -1095,6 +1119,266 @@ def test_clock_amortization_deadlines_and_date():
         expect(srv.client().request("POST", "/drain"), 200)
         rc = srv.proc.wait(timeout=2)
         check(rc == 0, "server exited with %d after drain" % rc)
+        check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
+
+
+def answered_among(c, data, busy, seconds=1.0):
+    """The answer to `data` on `c` while the others keep the server busy, and how long it took."""
+    start = time.monotonic()
+    c.send(data)
+    while not select.select([c.sock], [], [], 0)[0]:
+        check(time.monotonic() - start < seconds, "not answered within %.1f s" % seconds)
+        for b in busy:
+            b.pump()
+    return c.response(), time.monotonic() - start
+
+
+def test_repeated_requests():
+    """A connection that repeats a request gets the answers that a first request gets."""
+    key = [("X-API-Key", KEY)]
+    wrong = [("X-API-Key", KEY[:-1] + "2")]
+    cases = [
+        request_bytes("GET", "/health"),
+        request_bytes("GET", "/healti"),
+        request_bytes("GET", "/num/7"),
+        request_bytes("GET", "/num/8"),
+        request_bytes("GET", "/num/7", version="1.0"),
+        request_bytes("GET", "/num/7", [("Connection", "keep-alive")], version="1.0"),
+        request_bytes("GET", "/num/7", [("Connection", "close")]),
+        request_bytes("GET", "/num/%37"),
+        request_bytes("GET", "/num/7?a=1"),
+        request_bytes("GET", "/private"),
+        request_bytes("GET", "/private", key),
+        request_bytes("GET", "/private", wrong),
+        request_bytes("POST", "/echo", body=b"abc"),
+        request_bytes("POST", "/echo", body=b"abd"),
+        request_bytes("POST", "/plain"),
+        request_bytes("GET", "/plain", [("Cookie", "a" * 200)]),
+        b"GET /health HTTP/1.1\r\n\r\n",
+        b"GET /health HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n",
+    ]
+    # A request with a query string is parsed in full and makes the server forget the last one.
+    forget = request_bytes("GET", "/num/1?forget")
+
+    def answer(c, data):
+        c.send(data)
+        status, headers, body = c.response()
+        headers.pop("date")
+        return status, headers, body
+
+    with Server() as srv:
+        wanted = []
+        for data in cases:
+            c = srv.client()
+            expect(c.request("GET", "/num/1?forget"), 200)
+            wanted.append(answer(c, data))
+            c.close()
+        check(wanted[0][0] == 200 and wanted[1][0] == 404 and wanted[9][0] == 401, "first answers")
+        check(wanted[10][0] == 200 and wanted[11][0] == 401 and wanted[16][0] == 400, "first answers")
+        kept = [i for i, w in enumerate(wanted) if w[1].get("connection") != "close"]
+        check(len(kept) >= 11, "%d requests keep the connection open" % len(kept))
+        c = srv.client()
+        for i in kept:
+            for j in range(len(cases)):
+                # The server remembers a request again after at most 63 others.
+                for _ in range(66 if j == 0 else 3):
+                    check(answer(c, cases[i]) == wanted[i], "request %d after itself" % i)
+                got = answer(c, cases[j])
+                check(got == wanted[j], "request %d after %d: %r, expected %r" % (j, i, got, wanted[j]))
+                if j not in kept:
+                    c.sock.shutdown(socket.SHUT_WR)
+                    c.eof()
+                    c.close()
+                    c = srv.client()
+        # In two pieces, after the same request in one piece.
+        for i in kept:
+            for _ in range(66):
+                check(answer(c, cases[i]) == wanted[i], "request %d after itself" % i)
+            for cut in (1, len(cases[i]) // 2, len(cases[i]) - 1):
+                c.send(cases[i][:cut])
+                time.sleep(0.003)
+                check(answer(c, cases[i][cut:]) == wanted[i], "request %d in two pieces" % i)
+
+
+def test_more_requests_than_slots():
+    """300 connections whose requests arrive at the same time: every one is answered."""
+    with Server() as srv:
+        clients = [srv.client() for _ in range(300)]
+        for turn in range(20):
+            srv.stop()
+            for i, c in enumerate(clients):
+                c.send(request_bytes("GET", "/num/%d" % (turn * 1000 + i)))
+            srv.resume()
+            for i, c in enumerate(clients):
+                expect(c.response(), 200, b'{"n":%d}' % (turn * 1000 + i))
+        stat = srv.stat()
+        check(stat[3] == 0 and stat[5] == 0, "requests were refused: %r" % stat)
+
+
+def test_pipelining_does_not_starve_others():
+    with Server("1=700") as srv:
+        busy = [Busy(srv, "/plain") for _ in range(4)]
+        pump(busy, 0.2)
+        c = srv.client()
+        for i in range(100):
+            response, _ = answered_among(c, request_bytes("GET", "/num/%d" % i), busy)
+            expect(response, 200, b'{"n":%d}' % i)
+        # Deadlines hold as well while the server never waits.
+        slow = srv.client()
+        response, took = answered_among(slow, b"GET /plain HTTP/1.1\r\nHost", busy, 3.0)
+        expect(response, 408)
+        check(0.6 < took < 1.5, "header deadline after %.2f s" % took)
+        for b in busy:
+            b.c.close()
+
+
+def test_health_checks_in_two_parts():
+    """With every general slot taken a split health check is completed, one that stays partial replaced."""
+    whole = request_bytes("GET", "/health")
+    with Server() as srv:
+        held = hold(srv, 126)
+        good = 0
+        for _ in range(40):
+            split = [srv.client(), srv.client()]
+            for c in split:
+                c.send(whole[:20])
+            third = srv.client()
+            third.send(whole)
+            for c in split:
+                c.send(whole[20:])
+            expect(third.response(), 200, b"ok")
+            got = {c.response()[0] for c in split}
+            check(got <= {200, 503}, "statuses %r" % got)
+            good += got == {200}
+            for c in split + [third]:
+                c.close()
+        # The parts come within 20 ms of each other unless this computer is very busy.
+        check(good >= 30, "only %d of 40 rounds were answered in full" % good)
+        worst = 0.0
+        for _ in range(20):
+            partial = [srv.client() for _ in range(10)]
+            for c in partial:
+                c.send(whole[:20])
+            response, took = answered_among(srv.client(), whole, [])
+            expect(response, 200, b"ok")
+            worst = max(worst, took)
+            for c in partial:
+                c.close()
+        check(worst < 0.6, "a health check waited %.2f s for partial ones" % worst)
+        release(srv, held)
+
+
+def test_health_checks_among_partial_requests():
+    """No slot is free: which of the incomplete requests gives way to a new one."""
+    whole = request_bytes("GET", "/health")
+
+    def partial():
+        c = srv.client()
+        c.send(b"GET /plain HTTP/1.1\r\nHo")
+        return c
+
+    with Server("1=30000") as srv:
+        ordinary = [partial() for _ in range(126)]
+        time.sleep(0.3)
+        # The reserved slots hold requests that have waited for over 20 ms: one of these does.
+        waiting = [srv.client(), srv.client()]
+        for c in waiting:
+            c.send(whole[:1])
+        time.sleep(0.05)
+        expect(srv.client().request("GET", "/health"), 200, b"ok")
+        for c in waiting:
+            refused(c)
+        check(not select.select([c.sock for c in ordinary], [], [], 0)[0], "an ordinary request gave way")
+        # Three health checks begin in the same turn: an ordinary request does, and they complete.
+        for _ in range(20):
+            srv.stop()
+            split = [srv.client() for _ in range(3)]
+            for c in split:
+                c.send(whole[:20])
+            srv.resume()
+            ready = select.select([c.sock for c in split + ordinary], [], [], 5)[0]
+            gone = [c for c in ordinary if c.sock in ready]
+            check(len(gone) == len(ready) == 1, "%d gave way, %d of them ordinary" % (len(ready), len(gone)))
+            expect(gone[0].response(), 408)
+            for c in split:
+                c.send(whole[20:])
+            for c in split:
+                expect(c.response(), 200, b"ok")
+            ordinary.remove(gone[0])
+            ordinary.append(partial())
+
+
+class Drip:
+    """Opens a connection every few ms and sends the first byte of a request on it."""
+
+    def __init__(self, srv):
+        self.srv = srv
+        self.opened = []
+        self.next = 0.0
+
+    def pump(self):
+        if time.monotonic() < self.next:
+            return
+        c = self.srv.client()
+        c.send(b"G")
+        self.opened.append(c)
+        if len(self.opened) > 200:
+            self.opened.pop(0).close()
+        self.next = time.monotonic() + 0.003
+
+
+def test_first_bytes_do_not_delay_others():
+    """Connections that only send a first byte, which may start a health check, hold up no one."""
+    with Server() as srv:
+        # Every general slot holds a request that is not complete: one of them gives way at once.
+        partial = [srv.client() for _ in range(126)]
+        for c in partial:
+            c.send(b"GET /plain HTTP/1.1\r\nHo")
+        drip = Drip(srv)
+        pump([drip], 0.2)
+        for path in ("/health", "/plain"):
+            took = []
+            for _ in range(20):
+                response, seconds = answered_among(srv.client(), request_bytes("GET", path), [drip])
+                expect(response, 200)
+                took.append(seconds)
+                pump([drip], 0.01)
+            check(sorted(took)[10] < 0.1, "%s took %r s" % (path, took))
+    with Server() as srv:
+        # Only the reserved slots hold such requests: they get 20 ms to become a health check.
+        held = hold(srv, 126)
+        drip = Drip(srv)
+        pump([drip], 0.2)
+        took = []
+        for _ in range(20):
+            response, seconds = answered_among(srv.client(), request_bytes("GET", "/health"), [drip])
+            expect(response, 200, b"ok")
+            took.append(seconds)
+            pump([drip], 0.01)
+        check(sorted(took)[10] < 0.1, "/health took %r s" % took)
+        release(srv, held)
+
+
+def test_drain_answers_what_arrived_with_it():
+    """Requests that reach the server in the same turn as the one that calls drain()."""
+    with Server(expect_exit=True) as srv:
+        clients = [srv.client() for _ in range(60)]
+        idle = [srv.client() for _ in range(5)]
+        for c in clients + idle:
+            expect(c.request("GET", "/health"), 200, b"ok")
+        srv.stop()
+        for i, c in enumerate(clients):
+            c.send(request_bytes("POST", "/drain") if i == 20 else request_bytes("GET", "/num/%d" % i))
+        srv.resume()
+        for i, c in enumerate(clients):
+            headers = expect(c.response(), 200, None if i == 20 else b'{"n":%d}' % i)
+            if i == 20:
+                check(headers.get("connection") == "close", "the answer to /drain keeps the connection")
+            c.sock.shutdown(socket.SHUT_WR)
+            c.eof()
+        for c in idle:
+            c.eof(seconds=1)
+        check(srv.proc.wait(timeout=3) == 0, "exit status after drain")
         check(b"drained stat8=0" in srv.stderr(), "missing drained marker: %r" % srv.stderr())
 
 

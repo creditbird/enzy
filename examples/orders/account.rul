@@ -17,9 +17,9 @@ export func account::whoami 9
 
 # Proof 1 bounds every loop in the module.
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
-proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
-proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=65536 hi=65536 witness=i64:plain
 
 proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64

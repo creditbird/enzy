@@ -1558,6 +1558,22 @@ $run_t1 = RegionLoad i64x1 4 0
 $run_m2 = CmpEq $run_t1 0
 $run_m3 = MaskNot $run_m2
 If $run_m3
+  # Single epilogue guarantee for SQLITE_STATIC: always reset & clear_bindings even on bind failure.
+  %slot = RegionLoad i64x1 4 7
+  $run_hl = RegionLen i64x1 0
+  $run_slo = CmpLt %slot 1
+  $run_sge = MaskNot $run_slo
+  $run_shi = CmpLt %slot $run_hl
+  $run_sok = MaskAnd $run_sge $run_shi
+  If $run_sok
+    $run_sh = RegionLoad i64x1 0 %slot
+    $run_shz = CmpEq $run_sh 0
+    $run_shnz = MaskNot $run_shz
+    If $run_shnz
+      _ = Call sqlitx::reset(%slot)
+      _ = Call sqlitx::clear_bindings(%slot)
+    End
+  End
   _ = Call 28()
   $run_t4 = RegionLoad i64x1 4 0
   Return $run_t4

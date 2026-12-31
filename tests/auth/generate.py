@@ -185,8 +185,8 @@ class Program:
                 "proof 1 rule=loop_bound target=0 lo=0 hi=65536 witness=0",
                 "proof 2 rule=loop_bound target=0 lo=0 hi=100000 witness=0",
                 f'data seg 0 hex "{bytes(self.data or b"0").hex()}"',
-                "proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain",
-                "proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain"]
+                "proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain",
+                "proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain"]
         arity = [a for _, a in IMPORTS] + [0, 3, 2, 1, 3, 3, 0]
         for i, a in enumerate(arity):
             hi = ",".join(["i64"] * a) or "0"
@@ -761,8 +761,8 @@ def rate_model_test():
              "import func enzy_wire::init 4", "export func auth_test::main 8",
              "proof 1 rule=loop_bound target=0 lo=0 hi=65536 witness=0",
              f'data seg 0 hex "{(b"test-only-model-key-000000t").hex()}"',
-             "proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain",
-             "proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain",
+             "proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain",
+             "proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain",
              "proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain"]
     for i, a in enumerate([0, 3, 1, 4, 0, 0, 2, 4, 0]):
         hi = ",".join(["i64"] * a) or "0"
@@ -1018,9 +1018,10 @@ def hash_test():
            "proof 1 rule=loop_bound target=0 lo=0 hi=64 witness=0",
            "proof 2 rule=loop_bound target=0 lo=0 hi=4096 witness=0",
            "proof 3 rule=loop_bound target=0 lo=0 hi=1000000 witness=0",
+           "proof 4 rule=region_index_in_bounds target=1 lo=0 hi=65536 witness=0",
            ktable, f'data seg 1 hex "{bytes(data).hex()}"',
-           "proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain",
-           "proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain",
+           "proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain",
+           "proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain",
            "proof auto rule=region_decl target=2 lo=0 hi=67108864 witness=u8:plain",
            "proof auto rule=region_decl target=3 lo=0 hi=65536 witness=u8:plain",
            "proof auto rule=region_decl target=4 lo=0 hi=4096 witness=u8:plain",

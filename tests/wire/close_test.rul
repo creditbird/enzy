@@ -1,0 +1,367 @@
+# link: src/wire/enzy_wire.rul tests/wire/close_test.rul
+# closing() turns an answer into the one the same request gets with "Connection: close",
+# also when finish_fast() or respond_json_raw() has already written a keep-alive header:
+# both are compared byte by byte. Returns 0; traps (Div 1 0) on mismatch.
+
+cap 0x0
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+
+import func enzy_wire::init 0
+import func enzy_wire::tick 1
+import func enzy_wire::reset 2
+import func enzy_wire::feed 3
+import func enzy_wire::finish 4
+import func enzy_wire::closing 5
+import func enzy_wire::begin 6
+import func enzy_wire::w_raw 7
+import func enzy_wire::tx_reserve 8
+import func enzy_wire::finish_fast 9
+import func enzy_wire::respond_json_raw 10
+
+export func test::main 17
+
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=2 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=7 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=10 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=12 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=13 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=16 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=17 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=1 pre=owned post=owned
+func_region_effect func=1 slots=0..=1 pre=owned post=owned
+func_region_effect func=2 slots=0..=1 pre=owned post=owned
+func_region_effect func=3 slots=0..=1 pre=owned post=owned
+func_region_effect func=4 slots=0..=1 pre=owned post=owned
+func_region_effect func=5 slots=0..=1 pre=owned post=owned
+func_region_effect func=6 slots=0..=1 pre=owned post=owned
+func_region_effect func=7 slots=0..=1 pre=owned post=owned
+func_region_effect func=8 slots=0..=1 pre=owned post=owned
+func_region_effect func=9 slots=0..=1 pre=owned post=owned
+func_region_effect func=10 slots=0..=1 pre=owned post=owned
+func_region_effect func=11 slots=0..=1 pre=owned post=owned
+func_region_effect func=12 slots=0..=1 pre=owned post=owned
+func_region_effect func=13 slots=0..=1 pre=owned post=owned
+func_region_effect func=14 slots=0..=1 pre=owned post=owned
+func_region_effect func=15 slots=0..=1 pre=owned post=owned
+func_region_effect func=16 slots=0..=1 pre=owned post=owned
+func_region_effect func=17 slots=0..=1 pre=owned post=owned
+
+data seg 0 {
+  #     0 R_GET: GET / HTTP/1.1\r\nHost:\r\n\r\n
+  R_GET = hex "474554202f20485454502f312e310d0a486f73743a0d0a0d0a"
+  #    25 R_GET_CLOSE: GET / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n
+  R_GET_CLOSE = hex "474554202f20485454502f312e310d0a486f73743a0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+  #    69 R_HEAD: HEAD / HTTP/1.1\r\nHost:\r\n\r\n
+  R_HEAD = hex "48454144202f20485454502f312e310d0a486f73743a0d0a0d0a"
+  #    95 R_HEAD_CLOSE: HEAD / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n
+  R_HEAD_CLOSE = hex "48454144202f20485454502f312e310d0a486f73743a0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+  #   140 R_TEN: GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n
+  R_TEN = hex "474554202f20485454502f312e300d0a436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a"
+  #   182 R_TEN_CLOSE: GET / HTTP/1.0\r\n\r\n
+  R_TEN_CLOSE = hex "474554202f20485454502f312e300d0a0d0a"
+}
+
+# _parse(pair)
+Func 11
+local %pair = 0
+local %src = 1
+local %n = 2
+local %i = 3
+
+# src = pair >> 32, n = pair & 4294967295
+%src = ShrU %pair 32
+%n = BitAnd %pair 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f11_m1 = CmpLt %i %n
+    $f11_m2 = MaskNot $f11_m1
+    BrIf $f11_m2 1
+    # setbyte(RX + i, cbyte(src + i))
+    $f11_t3 = Add %src %i
+    $f11_u4 = ConstDataLoad u8x1 0 $f11_t3
+    $f11_t5 = Add 1048576 %i
+    RegionStore u8x1 0 $f11_t5 $f11_u4
+    %i = Add %i 1
+    Br 0
+  End
+End
+# reset(CTX, 0)
+$f11_v6 = Call 2(1024, 0)  # reset
+# check(feed(CTX, n) == 1)
+$f11_v7 = Call 3(1024, %n)  # feed
+$f11_m8 = CmpEq $f11_v7 1
+$f11_m9 = MaskNot $f11_m8
+If $f11_m9
+  $f11_z10 = Div 1 0
+End
+# return g(CTX + F_KA)
+$f11_t11 = RegionLoad i64x1 1 1028
+Return $f11_t11
+End 0
+
+# _answer(pair, how, status, n)
+Func 12
+local %pair = 0
+local %how = 1
+local %status = 2
+local %n = 3
+local %at = 4
+local %i = 5
+
+# _parse(pair)
+$f12_v1 = Call 11(%pair)  # _parse
+# if how == 0:
+$f12_m2 = CmpEq %how 0
+If $f12_m2
+  # at = tx_reserve(CTX, n)
+  %at = Call 8(1024, %n)  # tx_reserve
+  # for i in range(n):
+  %i = 0
+  Block
+    Loop proof=1
+      $f12_m3 = CmpLt %i %n
+      $f12_m4 = MaskNot $f12_m3
+      BrIf $f12_m4 1
+      # setbyte(at + i, byte(BODY + i))
+      $f12_t5 = Add 100000 %i
+      $f12_u6 = RegionLoad u8x1 0 $f12_t5
+      $f12_t7 = Add %at %i
+      RegionStore u8x1 0 $f12_t7 $f12_u6
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  # finish_fast(CTX, status, n)
+  $f12_v8 = Call 9(1024, %status, %n)  # finish_fast
+Else
+  # at = BODY << 32 | n
+  $f12_t9 = Shl 100000 32
+  %at = BitOr $f12_t9 %n
+  # if how == 1:
+  $f12_m10 = CmpEq %how 1
+  If $f12_m10
+    # respond_json_raw(CTX, status, at)
+    $f12_v11 = Call 10(1024, %status, %at)  # respond_json_raw
+  Else
+    # begin(CTX, status, 1)
+    $f12_v12 = Call 6(1024, %status, 1)  # begin
+    # w_raw(CTX, at)
+    $f12_v13 = Call 7(1024, %at)  # w_raw
+  End
+End
+# if g(CTX + F_KA) == 1:
+$f12_t14 = RegionLoad i64x1 1 1028
+$f12_m15 = CmpEq $f12_t14 1
+If $f12_m15
+  # closing(CTX), closing(CTX)
+  $f12_v16 = Call 5(1024)  # closing
+  $f12_v17 = Call 5(1024)  # closing
+  # check(g(CTX + F_KA) == 0)
+  $f12_t18 = RegionLoad i64x1 1 1028
+  $f12_m19 = CmpEq $f12_t18 0
+  $f12_m20 = MaskNot $f12_m19
+  If $f12_m20
+    $f12_z21 = Div 1 0
+  End
+End
+# return finish(CTX)
+$f12_v22 = Call 4(1024)  # finish
+Return $f12_v22
+End 0
+
+# _keep(span)
+Func 13
+local %span = 0
+local %at = 1
+local %n = 2
+local %i = 3
+
+# at = span >> 32, n = span & 4294967295
+%at = ShrU %span 32
+%n = BitAnd %span 4294967295
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f13_m1 = CmpLt %i %n
+    $f13_m2 = MaskNot $f13_m1
+    BrIf $f13_m2 1
+    # setbyte(KEEP + i, byte(at + i))
+    $f13_t3 = Add %at %i
+    $f13_u4 = RegionLoad u8x1 0 $f13_t3
+    $f13_t5 = Add 200000 %i
+    RegionStore u8x1 0 $f13_t5 $f13_u4
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return n
+Return %n
+End 0
+
+# _again(span, n)
+Func 14
+local %span = 0
+local %n = 1
+local %at = 2
+local %i = 3
+
+# check(span & 4294967295 == n)
+$f14_t1 = BitAnd %span 4294967295
+$f14_m2 = CmpEq $f14_t1 %n
+$f14_m3 = MaskNot $f14_m2
+If $f14_m3
+  $f14_z4 = Div 1 0
+End
+# at = span >> 32
+%at = ShrU %span 32
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f14_m5 = CmpLt %i %n
+    $f14_m6 = MaskNot $f14_m5
+    BrIf $f14_m6 1
+    # check(byte(at + i) == byte(KEEP + i))
+    $f14_t7 = Add %at %i
+    $f14_u8 = RegionLoad u8x1 0 $f14_t7
+    $f14_t9 = Cast $f14_u8
+    $f14_t10 = Add 200000 %i
+    $f14_u11 = RegionLoad u8x1 0 $f14_t10
+    $f14_t12 = Cast $f14_u11
+    $f14_m13 = CmpEq $f14_t9 $f14_t12
+    $f14_m14 = MaskNot $f14_m13
+    If $f14_m14
+      $f14_z15 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _same(plain, close, status, n)
+Func 15
+local %plain = 0
+local %close = 1
+local %status = 2
+local %n = 3
+local %how = 4
+local %k = 5
+
+# for how in range(3):  (finish_fast, respond_json_raw, begin and w_raw)
+%how = 0
+Block
+  Loop proof=1
+    $f15_m1 = CmpLt %how 3
+    $f15_m2 = MaskNot $f15_m1
+    BrIf $f15_m2 1
+    # k = _keep(_answer(close, how, status, n))
+    $f15_v3 = Call 12(%close, %how, %status, %n)  # _answer
+    %k = Call 13($f15_v3)  # _keep
+    # _again(_answer(plain, how, status, n), k)
+    $f15_v4 = Call 12(%plain, %how, %status, %n)  # _answer
+    $f15_v5 = Call 14($f15_v4, %k)  # _again
+    %how = Add %how 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _request(plain, close)
+Func 16
+local %plain = 0
+local %close = 1
+
+# check(_parse(plain) == 1)
+$f16_v1 = Call 11(%plain)  # _parse
+$f16_m2 = CmpEq $f16_v1 1
+$f16_m3 = MaskNot $f16_m2
+If $f16_m3
+  $f16_z4 = Div 1 0
+End
+# check(_parse(close) == 0)
+$f16_v5 = Call 11(%close)  # _parse
+$f16_m6 = CmpEq $f16_v5 0
+$f16_m7 = MaskNot $f16_m6
+If $f16_m7
+  $f16_z8 = Div 1 0
+End
+# _same(plain, close, 200, 0)
+$f16_v9 = Call 15(%plain, %close, 200, 0)  # _same
+# _same(plain, close, 200, 7)
+$f16_v10 = Call 15(%plain, %close, 200, 7)  # _same
+# _same(plain, close, 200, 42)
+$f16_v11 = Call 15(%plain, %close, 200, 42)  # _same
+# _same(plain, close, 200, 4096)
+$f16_v12 = Call 15(%plain, %close, 200, 4096)  # _same
+# _same(plain, close, 201, 9)
+$f16_v13 = Call 15(%plain, %close, 201, 9)  # _same
+# _same(plain, close, 201, 10)
+$f16_v14 = Call 15(%plain, %close, 201, 10)  # _same
+# _same(plain, close, 201, 4095)
+$f16_v15 = Call 15(%plain, %close, 201, 4095)  # _same
+# _same(plain, close, 404, 100)
+$f16_v16 = Call 15(%plain, %close, 404, 100)  # _same
+# return 0
+Return 0
+End 0
+
+# main()
+Func test::main
+local %i = 0
+
+# init()
+$f17_v1 = Call 0()  # init
+# tick(1700000000)
+$f17_v2 = Call 1(1700000000)  # tick
+# for i in range(4096): setbyte(BODY + i, 97 + i % 26)
+%i = 0
+Block
+  Loop proof=1
+    $f17_m3 = CmpLt %i 4096
+    $f17_m4 = MaskNot $f17_m3
+    BrIf $f17_m4 1
+    $f17_t5 = Add 100000 %i
+    $f17_t6 = Rem %i 26
+    $f17_t7 = Add 97 $f17_t6
+    $f17_b8 = Cast u8x1 $f17_t7
+    RegionStore u8x1 0 $f17_t5 $f17_b8
+    %i = Add %i 1
+    Br 0
+  End
+End
+# _request(R_GET, R_GET_CLOSE)
+$f17_v9 = Call 16(25, 107374182444)  # _request
+# _request(R_HEAD, R_HEAD_CLOSE)
+$f17_v10 = Call 16(296352743450, 408021893165)  # _request
+# _request(R_TEN, R_TEN_CLOSE)
+$f17_v11 = Call 16(601295421482, 781684047890)  # _request
+# return 0
+Return 0
+End 0

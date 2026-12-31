@@ -5,8 +5,9 @@
 #
 # GET /health, /ready, /plain, /num/:n, /big, /hold, /stat, /forget, /private,
 # /limited, /ready?release=1, /ready?big=1 (the body of /big, from a reserved
-# slot); POST /echo, /fds?n=N, /drain. The API key it registers is
-# a made-up test value.
+# slot), /ready?plain=1 (the body of /plain, from a reserved slot); POST /echo,
+# /fds?n=N, /drain. /plain and /ready?plain=1 answer with respond_json_raw(), the
+# others with begin(). The API key it registers is a made-up test value.
 cap NET|CLOCK|STDIO|DIVERGE
 
 default fg=1 pol=simd
@@ -73,15 +74,16 @@ import func enzy_reactor::now_ms 51
 import func enzy_reactor::now_s 52
 import func enzy_reactor::stat 53
 import func enzy_reactor::drain 54
-export func app::main 77
+import func enzy_wire::respond_json_raw 77
+export func app::main 78
 
 # Proof 1 bounds every loop that carries it.
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
-proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
-proof auto rule=region_decl target=2 lo=0 hi=65536 witness=i64:plain
-proof auto rule=region_decl target=3 lo=0 hi=4096 witness=i64:plain
-proof auto rule=region_decl target=4 lo=0 hi=1024 witness=i64:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=65536 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=3 lo=4096 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=4 lo=1024 hi=1024 witness=i64:plain
 proof auto rule=region_decl target=5 lo=0 hi=4096 witness=i64:plain
 
 proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
@@ -161,7 +163,8 @@ proof auto rule=func_sig target=73 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=74 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=75 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=76 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=77 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=77 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=78 lo=0 hi=0 witness=i64
 
 func_region_effect func=0 slots=0..=0 pre=owned post=owned
 func_region_effect func=0 slots=1..=1 pre=owned post=owned
@@ -431,10 +434,12 @@ func_region_effect func=76 slots=4..=4 pre=owned post=owned
 func_region_effect func=76 slots=5..=5 pre=owned post=owned
 func_region_effect func=77 slots=0..=0 pre=owned post=owned
 func_region_effect func=77 slots=1..=1 pre=owned post=owned
-func_region_effect func=77 slots=2..=2 pre=owned post=owned
-func_region_effect func=77 slots=3..=3 pre=owned post=owned
-func_region_effect func=77 slots=4..=4 pre=owned post=owned
-func_region_effect func=77 slots=5..=5 pre=owned post=owned
+func_region_effect func=78 slots=0..=0 pre=owned post=owned
+func_region_effect func=78 slots=1..=1 pre=owned post=owned
+func_region_effect func=78 slots=2..=2 pre=owned post=owned
+func_region_effect func=78 slots=3..=3 pre=owned post=owned
+func_region_effect func=78 slots=4..=4 pre=owned post=owned
+func_region_effect func=78 slots=5..=5 pre=owned post=owned
 
 # Constant bytes. Offsets used in the code are relative to segment 0.
 data seg 0 {
@@ -1322,6 +1327,18 @@ If $f74_m5
     $f74_t11 = Call 64(%ctx)  # _big
     Return $f74_t11
   End
+  # q = query(ctx, "plain")  (K_PLAIN without the slash)
+  %q = Call enzy_wire::query(%ctx, 60129542149)
+  # if q >= 0:
+  $f74_m28 = CmpLt %q 0
+  $f74_m29 = MaskNot $f74_m28
+  If $f74_m29
+    # respond_json_raw(ctx, 200, PAIR(B_TRUE))
+    $f74_v30 = Call enzy_wire::respond_json_raw(%ctx, 200, 373662154763)
+    # return reactor_queue_response(ctx)
+    $f74_t31 = Call enzy_reactor::queue_response(%ctx)
+    Return $f74_t31
+  End
   # return _text(ctx, 200, 2, PAIR(B_OK))
   $f74_t12 = Call 61(%ctx, 200, 2, 365072220162)  # _text
   Return $f74_t12
@@ -1330,8 +1347,10 @@ End
 $f74_t13 = Call 73(%ctx, 55834574854)  # _is
 $f74_m14 = CmpEq $f74_t13 1
 If $f74_m14
-  # return _text(ctx, 200, 1, PAIR(B_TRUE))
-  $f74_t15 = Call 61(%ctx, 200, 1, 373662154763)  # _text
+  # respond_json_raw(ctx, 200, PAIR(B_TRUE))
+  $f74_v32 = Call enzy_wire::respond_json_raw(%ctx, 200, 373662154763)
+  # return reactor_queue_response(ctx)
+  $f74_t15 = Call enzy_reactor::queue_response(%ctx)
   Return $f74_t15
 End
 # if _is(ctx, PAIR(K_BIG)) == 1:
