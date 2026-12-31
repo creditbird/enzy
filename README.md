@@ -39,7 +39,7 @@ ENZY_PG_CONTAINER=<pg18-container> ./scripts/test-sql-db.sh sqlite postgres
 
 1. **Pull-Based Non-Blocking Reactor (`5` runtime regions)**:
    - `enzy_wire` (`cap 0x0`, 2 regions): HTTP/1.1 framing, `Transfer-Encoding: chunked`, `Expect: 100-continue`, `:param` / query decoding, and UTF-8 JSON writers.
-   - `enzy_auth` (`cap 0x0`, 1 region): Constant-time API-key / Bearer / HS256 JWT verification with hardware `SHA-NI` + post-hash `wipe_sha` secret scrubbing (`92.55 ns/call`), RBAC scope checks, secret rotation, and sliding-window key/tenant rate limiting.
+   - `enzy_auth` (`cap 0x0`, 1 region): Constant-time API-key / Bearer / HS256 JWT verification with hardware `SHA-NI` + post-hash `wipe_sha` secret scrubbing (`79.65 ns/call`), RBAC scope checks, secret rotation, and sliding-window key/tenant rate limiting.
    - `enzy_reactor` (`cap NET | CLOCK | DIVERGE`, 2 regions): Single-reactor `io_uring` (with automatic `epoll` fallback via `RUL_IO_URING=0`) slab with adaptive zero-wait batching (`448` concurrent keep-alive connections, `128` request slots: `126` general + `2` reserved for `/health` and `/ready`), non-blocking write backpressure, `defer`/`resume`, optional external `eventfd` wakeup, and virtual-FD watermark throttling.
 2. **Compile-Time Framework Wiring & OpenAPI (`enzy gen`, `enzy build`)**:
    - Unified pure-Rul CLI (`build/enzy`, `11/64` regions, `cap 0x138`, zero FFI).
@@ -88,19 +88,19 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Benchmarks (5-Way Single-Core, Gen v2.1 (Pure-Rul))
+## Benchmarks (5-Way Single-Core, Gen v3)
 
-Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `49.94M` requests, `0` errors across all 5 targets; `enzy d1045817` + `rul main 9611a26` with pure-Rul `enzy_wire`/`enzy_sql_rt_sqlite`/`stdlib/json_tape` optimizations, `io_uring`, and `--target-cpu=native`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, constant-time SHA-256 `X-API-Key` + RBAC + JSON schema validation, 5 rotated rounds, `48.53M` requests, `0` errors across all 5 targets; `enzy 450dc50c` + `rul main a611144` with compile-time schema DFAs, direct SQLite-to-wire JSON, `io_uring` multishot receive, and `--target-cpu=native`; full report in [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
 
 | Target | Artifact Size | Cold Start | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy Gen v2.1 (Pure-Rul)** | **192.3 KiB** | **1.65 ms** (`1.14 ms` dedicated) | **7.70 MiB** | **183,197 rps** (`p99 0.51 ms`) | **116,362 rps** (`p99 0.75 ms`) | **73,051 rps** (`p99 1.35 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 3.98 ms | 19.12 MiB | 206,317 rps (`p99 0.48 ms`) | 123,714 rps (`p99 0.60 ms`) | 73,422 rps (`p99 1.19 ms`) |
-| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 1.57 ms | 13.57 MiB | 143,197 rps (`p99 0.54 ms`) | 91,914 rps (`p99 0.79 ms`) | 54,280 rps (`p99 1.56 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 21.80 ms | 70.67 MiB | 122,242 rps (`p99 0.75 ms`) | 66,563 rps (`p99 1.36 ms`) | 38,249 rps (`p99 2.47 ms`) |
-| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.81 ms | 24.17 MiB | 75,202 rps (`p99 1.91 ms`) | 38,896 rps (`p99 2.26 ms`) | 26,823 rps (`p99 3.28 ms`) |
+| **Enzy Gen v3** | **168.3 KiB** | **1.63 ms** (`1.43 ms` dedicated) | **6.55 MiB** | **209,947 rps** (`p99 0.43 ms`) | **138,677 rps** (`p99 0.60 ms`) | **87,125 rps** (`p99 1.04 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.01 ms | 19.09 MiB | 201,504 rps (`p99 0.51 ms`) | 122,128 rps (`p99 0.74 ms`) | 73,049 rps (`p99 1.28 ms`) |
+| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.26 ms | 13.50 MiB | 142,904 rps (`p99 0.66 ms`) | 89,010 rps (`p99 0.92 ms`) | 53,179 rps (`p99 1.40 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.15 ms | 73.06 MiB | 121,123 rps (`p99 0.80 ms`) | 64,520 rps (`p99 1.49 ms`) | 37,150 rps (`p99 2.67 ms`) |
+| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.90 ms | 24.20 MiB | 72,671 rps (`p99 2.03 ms`) | 38,253 rps (`p99 2.28 ms`) | 26,688 rps (`p99 3.12 ms`) |
 
-**5-Generation Progression (`c=64` medians, 1 pinned CPU core, `0` errors):**
+**6-Generation Progression (`c=64` medians, 1 pinned CPU core, `0` errors):**
 
 | Milestone | Peak `VmHWM` (max) | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Syscalls/req (`health:c64`) |
 |---|---:|---:|---:|---:|---:|
@@ -108,9 +108,10 @@ Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`
 | Tier 1+2 | 7.12 MiB | 159,480 rps | 92,821 rps | 61,592 rps | 4.00 |
 | Tier 3 | 7.10 MiB | 162,209 rps | 103,159 rps | 64,671 rps | 2.02 (`0.000` clock) |
 | Gen v2 (`io_uring` + `native`) | 7.96 MiB (`0 KiB` huge) | 168,278 rps (peak 254.7k) | 107,610 rps (peak 148.5k) | 67,620 rps (peak 92.5k) | 0.0175 (`115.6×` less) |
-| **Gen v2.1 (Pure-Rul)** | **7.70 MiB** (`0 KiB` huge) | **183,197 rps** (peak **281.4k**) | **116,362 rps** (peak **175.7k**) | **73,051 rps** (peak **100.9k**) | **0.0165** (`122.6×` less) |
+| Gen v2.1 (Pure-Rul) | 7.70 MiB (`0 KiB` huge) | 183,197 rps (peak 281.4k) | 116,362 rps (peak 175.7k) | 73,051 rps (peak 100.9k) | 0.0165 (`122.6×` less) |
+| **Gen v3** | **6.55 MiB** (`0 KiB` huge) | **209,947 rps** (peak **304.8k**) | **138,677 rps** (peak **155.9k**) | **87,125 rps** (peak **94.6k**) | **0.0198** (`102.6×` less) |
 
-*(Beats Rust Axum by `+4.4%–34.6%` on all `9/9` cells — `+26.6%–34.6%` at `c=64` — reaches `88.8%–99.5%` of C++ `uWebSockets` at `c=64`, compiles in `35.13 ms` link+build / `37.29 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `92.55 ns/call` vs OpenSSL `151.7 ns/call`, and `0.0000` `clock_gettime` syscalls/req; see [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 5-generation report and `io_uring` vs `epoll` syscall breakdown.)*
+*(Reaches `104.2%–119.3%` of C++ `uWebSockets` and is ahead on `9/9` cells, beats Rust Axum by `+34.3%–63.8%` on all `9/9` cells, compiles in `37.39 ms` link+build / `40.10 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `79.65 ns/call`, and `0.0000` `clock_gettime` syscalls/req. The `GET /health` load repeats one request, which Gen v3 does not parse again: with `256` different requests it reaches `109.6%` / `102.2%` / `100.5%` of C++ at `c=1` / `c=16` / `c=64`. `70` of the `225` measurements were repeated because other programs were using the machine; a first run without such repeats reached `90.9%–129.4%` of C++ and was ahead on `5/9` cells. Enzy's peaks are from round 1, in which it runs first; without that round it is ahead of C++ on `9/9` cells. See [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 6-generation report, the caveats, and the `io_uring` vs `epoll` syscall breakdown.)*
 
 ## Status (v0.1.1) & Documentation
 
