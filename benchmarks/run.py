@@ -41,6 +41,7 @@ DEFAULT_ENZY_BIN = (
 )
 VALID_TARGETS = ("enzy", "cpp", "axum", "go", "hono-bun")
 CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+QUIET_WAIT_S = 60.0
 
 
 def cmd_version(args: list[str]) -> str:
@@ -173,6 +174,22 @@ def read_proc_cpu_seconds(pid: int) -> float | None:
         return (utime + stime) / float(CLK_TCK)
     except Exception:
         return None
+
+
+def read_outside_cpu_seconds(server_pid: int) -> float | None:
+    """CPU seconds used by every process except the server, this script and its finished children.
+
+    Only the difference between two calls around one load run is meaningful.
+    """
+    server = read_proc_cpu_seconds(server_pid)
+    try:
+        with open("/proc/stat", encoding="ascii") as fh:
+            user, nice, system = (int(v) for v in fh.readline().split()[1:4])
+    except (OSError, ValueError):
+        return None
+    if server is None:
+        return None
+    return (user + nice + system) / float(CLK_TCK) - server - sum(os.times()[:4])
 
 
 def seed_database(db_path: Path, schema_path: Path, seed_rows: int) -> None:
@@ -780,6 +797,7 @@ def run_load_measured(
     loadgen_threads: int,
     record_latencies: bool = True,
 ) -> dict:
+    o_cpu0 = read_outside_cpu_seconds(server_pid)
     s_cpu0 = read_proc_cpu_seconds(server_pid)
     t0 = time.perf_counter()
     if driver == "external" and loadgen_bin is not None:
@@ -806,11 +824,64 @@ def run_load_measured(
         )
     wall_s = time.perf_counter() - t0
     s_cpu1 = read_proc_cpu_seconds(server_pid)
+    o_cpu1 = read_outside_cpu_seconds(server_pid)
     denom = res.get("elapsed_s") or wall_s
     if s_cpu0 is not None and s_cpu1 is not None and denom > 0:
         res["server_cpu_pct"] = round(((s_cpu1 - s_cpu0) / denom) * 100.0, 1)
     else:
         res["server_cpu_pct"] = None
+    if o_cpu0 is not None and o_cpu1 is not None:
+        res["outside_cpu_pct"] = round(max(0.0, (o_cpu1 - o_cpu0) / wall_s) * 100.0, 1)
+    else:
+        res["outside_cpu_pct"] = None
+    return res
+
+
+def run_cell(
+    args: argparse.Namespace,
+    server_pid: int,
+    loadgen_bin: Path | None,
+    loadgen_cpus: str,
+    scenario: str,
+    concurrency: int,
+) -> dict:
+    """Warm up and measure one cell, again if --max-outside-load is set and other processes interfered.
+
+    The attempt with the least outside load counts, whatever its result was. Before a repeat the server
+    stays under GET /health load until one second of it was quiet, so that a repeated attempt does not
+    start on a rested, cooler and therefore faster CPU.
+    """
+
+    def load(name: str, duration_s: float, record_latencies: bool) -> dict:
+        return run_load_measured(
+            server_pid,
+            args.driver,
+            loadgen_bin,
+            name,
+            args.port,
+            concurrency,
+            duration_s,
+            args.seed_rows,
+            loadgen_cpus,
+            args.loadgen_threads,
+            record_latencies=record_latencies,
+        )
+
+    def disturbed(res: dict) -> bool:
+        return args.max_outside_load > 0 and res["outside_cpu_pct"] > args.max_outside_load
+
+    attempts = []
+    while True:
+        if args.warmup > 0:
+            load(scenario, args.warmup, False)
+        attempts.append(load(scenario, args.duration, True))
+        if not disturbed(attempts[-1]) or len(attempts) > args.max_repeats:
+            break
+        deadline = time.monotonic() + QUIET_WAIT_S
+        while time.monotonic() < deadline and disturbed(load("health", 1.0, False)):
+            pass
+    res = min(attempts, key=lambda a: a["outside_cpu_pct"] or 0.0)
+    res["attempts"] = [{k: a[k] for k in ("ok", "errors", "rps", "outside_cpu_pct")} for a in attempts]
     return res
 
 
@@ -851,6 +922,15 @@ def summarize_results(data: dict) -> str:
             f"measure={cfg['duration_s']}s, concurrency={cfg['concurrency']}"
         ),
     ]
+    limit = cfg["max_outside_load_pct"]
+    if limit:
+        cells = [s for r in data["rounds"] for t in r["targets"].values() for s in t["scenarios"].values()]
+        lines.append(
+            f"- **Outside load**: a measurement during which other processes used more than {limit:g}% of one "
+            f"CPU was repeated, at most {cfg['max_repeats']} times; the attempt with the least outside load "
+            f"counts, whatever its result was ({sum(len(s['attempts']) > 1 for s in cells)} of {len(cells)} "
+            f"measurements repeated, {sum(s['outside_cpu_pct'] > limit for s in cells)} still above the limit)"
+        )
     if data.get("notes"):
         for k, v in data["notes"].items():
             lines.append(f"- **Target ({k})**: {v}")
@@ -919,8 +999,18 @@ def main() -> None:
     ap.add_argument("--driver", choices=("python", "external"), default="python")
     ap.add_argument("--loadgen", default=os.environ.get("ENZY_BENCH_LOADGEN", ""), help="External native loadgen binary")
     ap.add_argument("--loadgen-threads", type=int, default=6)
+    ap.add_argument(
+        "--max-outside-load",
+        type=float,
+        default=0.0,
+        help="Repeat a measurement while other processes use more than this %% of one CPU (0 = never; Linux)",
+    )
+    ap.add_argument("--max-repeats", type=int, default=3, help="Repeats per measurement for --max-outside-load")
     ap.add_argument("--out", required=True, help="Output directory for results.json and summary.md")
     args = ap.parse_args()
+
+    if args.max_outside_load > 0 and not Path("/proc/stat").is_file():
+        ap.error("--max-outside-load requires /proc (Linux)")
 
     targets = [t.strip() for t in args.targets.split(",") if t.strip()]
     concurrencies = [int(x.strip()) for x in args.concurrency.split(",") if x.strip()]
@@ -1017,40 +1107,16 @@ def main() -> None:
                     scen_results = {}
                     for sc in scenarios:
                         for c in concurrencies:
-                            if args.warmup > 0:
-                                run_load_measured(
-                                    proc.pid,
-                                    args.driver,
-                                    loadgen_bin,
-                                    sc,
-                                    args.port,
-                                    c,
-                                    args.warmup,
-                                    args.seed_rows,
-                                    loadgen_cpus,
-                                    args.loadgen_threads,
-                                    record_latencies=False,
-                                )
-                            res = run_load_measured(
-                                proc.pid,
-                                args.driver,
-                                loadgen_bin,
-                                sc,
-                                args.port,
-                                c,
-                                args.duration,
-                                args.seed_rows,
-                                loadgen_cpus,
-                                args.loadgen_threads,
-                                record_latencies=True,
-                            )
+                            res = run_cell(args, proc.pid, loadgen_bin, loadgen_cpus, sc, c)
                             key = f"{sc}:c{c}"
                             scen_results[key] = res
                             print(
                                 f"  [{t}] {key}: {res['rps']:,.1f} rps | "
                                 f"p50={res['p50_ms']:.3f}ms p95={res['p95_ms']:.3f}ms "
                                 f"p99={res['p99_ms']:.3f}ms | srvCPU={res.get('server_cpu_pct')}% "
-                                f"lgCPU={res.get('loadgen_cpu_pct')}% | err={res['errors']}",
+                                f"lgCPU={res.get('loadgen_cpu_pct')}% | "
+                                f"outside={res['outside_cpu_pct']}% (attempts: {len(res['attempts'])}) | "
+                                f"err={res['errors']}",
                                 file=sys.stderr,
                                 flush=True,
                             )
@@ -1096,7 +1162,9 @@ def main() -> None:
                     for r in rounds_data
                     if r["targets"][t]["scenarios"][key].get("loadgen_cpu_pct") is not None
                 ]
-                errs = sum(r["targets"][t]["scenarios"][key]["errors"] for r in rounds_data)
+                errs = sum(
+                    a["errors"] for r in rounds_data for a in r["targets"][t]["scenarios"][key]["attempts"]
+                )
                 sc_agg[key] = {
                     "rps_median": round(statistics.median(rps_vals), 2),
                     "rps_min": round(min(rps_vals), 2),
@@ -1133,6 +1201,8 @@ def main() -> None:
             "loadgen_cpus": loadgen_cpus,
             "driver": args.driver,
             "loadgen_threads": args.loadgen_threads if args.driver == "external" else None,
+            "max_outside_load_pct": args.max_outside_load or None,
+            "max_repeats": args.max_repeats if args.max_outside_load > 0 else 0,
         },
         "notes": notes,
         "summary": summary,

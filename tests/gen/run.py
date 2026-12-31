@@ -345,7 +345,7 @@ def generator_errors(work):
     good = '''cap 0x0
 export region enzy.buf 0
 export func m::h 0
-proof 1 rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof 1 rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
 proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
 func_region_effect func=0 slot=0 pre=owned post=owned
 # @route GET /a
@@ -451,7 +451,7 @@ def generator_regressions(work):
     good = '''cap 0x0
 export region enzy.buf 0
 export func m::h 0
-proof 1 rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof 1 rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
 proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
 func_region_effect func=0 slot=0 pre=owned post=owned
 # contact dev@example.com

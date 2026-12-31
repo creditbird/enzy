@@ -37,6 +37,7 @@ Region footprint: `14/64` total (`5/5` Enzy runtime + `4` `json_tape` + `4` `sql
 - Rotates target execution order across rounds (Latin-square rotation) against freshly seeded SQLite WAL databases.
 - Runs a 14-assertion HTTP contract smoke test on Round 1 for every target.
 - Measures cold start to `GET /health` `200`, idle `VmRSS`, peak `VmHWM`, `server_cpu_pct`, `loadgen_cpu_pct`, throughput (RPS), latency percentiles (`p50`/`p95`/`p99`), and verifies `0%` HTTP errors and 100% valid JSON on every response.
+- On a machine that also runs other programs, add `--max-outside-load 40`: a measurement during which processes outside the benchmark used more than `40%` of one CPU is repeated, at most `--max-repeats` times (default `3`), after waiting up to `60` s for quiet. The attempt with the least outside load counts, whatever its result was, and `results.json` keeps every attempt.
 - Note: `enzy_orders` embeds its listen address at build time (`benchmarks/enzy_orders/build.sh --listen 127.0.0.1:<port>`), so passing a custom `--port` to `benchmarks/run.py` requires rebuilding `enzy_orders` with the matching `--listen`.
 
 ### Pure-Python Multi-Process Driver (Zero Dependencies)

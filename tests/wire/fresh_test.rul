@@ -1,0 +1,1426 @@
+# link: src/wire/enzy_wire.rul tests/wire/fresh_test.rul
+# fresh() gives the same result as reset() and feed(), whether it parses the request or
+# recognises the one it parsed last: all 256 fields of the block and every answered byte
+# are compared. Returns 0; traps (Div 1 0) on mismatch.
+
+cap 0x0
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+
+import func enzy_wire::init 0
+import func enzy_wire::tick 1
+import func enzy_wire::reset 2
+import func enzy_wire::feed 3
+import func enzy_wire::fresh 4
+import func enzy_wire::finish 5
+import func enzy_wire::segments 6
+import func enzy_wire::segment 7
+import func enzy_wire::query 8
+import func enzy_wire::header 9
+import func enzy_wire::known 10
+import func enzy_wire::begin 11
+import func enzy_wire::resp_header 12
+import func enzy_wire::retry_after 13
+import func enzy_wire::w_raw 14
+import func enzy_wire::w_str 15
+import func enzy_wire::w_i64 16
+import func enzy_wire::tx_reserve 17
+import func enzy_wire::fail 18
+import func enzy_wire::fail_with 19
+import func enzy_wire::release 20
+import func enzy_wire::finish_fast 21
+import func enzy_wire::respond_json_raw 22
+
+export func test::main 43
+
+proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=2 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=6 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=7 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=10 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=11 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=15 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=16 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=17 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=18 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=19 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=21 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=23 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=28 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=29 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=30 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=33 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=35 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=36 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=37 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=38 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=39 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=40 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=41 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=42 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=43 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0..=1 pre=owned post=owned
+func_region_effect func=1 slots=0..=1 pre=owned post=owned
+func_region_effect func=2 slots=0..=1 pre=owned post=owned
+func_region_effect func=3 slots=0..=1 pre=owned post=owned
+func_region_effect func=4 slots=0..=1 pre=owned post=owned
+func_region_effect func=5 slots=0..=1 pre=owned post=owned
+func_region_effect func=6 slots=0..=1 pre=owned post=owned
+func_region_effect func=7 slots=0..=1 pre=owned post=owned
+func_region_effect func=8 slots=0..=1 pre=owned post=owned
+func_region_effect func=9 slots=0..=1 pre=owned post=owned
+func_region_effect func=10 slots=0..=1 pre=owned post=owned
+func_region_effect func=11 slots=0..=1 pre=owned post=owned
+func_region_effect func=12 slots=0..=1 pre=owned post=owned
+func_region_effect func=13 slots=0..=1 pre=owned post=owned
+func_region_effect func=14 slots=0..=1 pre=owned post=owned
+func_region_effect func=15 slots=0..=1 pre=owned post=owned
+func_region_effect func=16 slots=0..=1 pre=owned post=owned
+func_region_effect func=17 slots=0..=1 pre=owned post=owned
+func_region_effect func=18 slots=0..=1 pre=owned post=owned
+func_region_effect func=19 slots=0..=1 pre=owned post=owned
+func_region_effect func=20 slots=0..=1 pre=owned post=owned
+func_region_effect func=21 slots=0..=1 pre=owned post=owned
+func_region_effect func=22 slots=0..=1 pre=owned post=owned
+func_region_effect func=23 slots=0..=1 pre=owned post=owned
+func_region_effect func=24 slots=0..=1 pre=owned post=owned
+func_region_effect func=25 slots=0..=1 pre=owned post=owned
+func_region_effect func=26 slots=0..=1 pre=owned post=owned
+func_region_effect func=27 slots=0..=1 pre=owned post=owned
+func_region_effect func=28 slots=0..=1 pre=owned post=owned
+func_region_effect func=29 slots=0..=1 pre=owned post=owned
+func_region_effect func=30 slots=0..=1 pre=owned post=owned
+func_region_effect func=31 slots=0..=1 pre=owned post=owned
+func_region_effect func=32 slots=0..=1 pre=owned post=owned
+func_region_effect func=33 slots=0..=1 pre=owned post=owned
+func_region_effect func=34 slots=0..=1 pre=owned post=owned
+func_region_effect func=35 slots=0..=1 pre=owned post=owned
+func_region_effect func=36 slots=0..=1 pre=owned post=owned
+func_region_effect func=37 slots=0..=1 pre=owned post=owned
+func_region_effect func=38 slots=0..=1 pre=owned post=owned
+func_region_effect func=39 slots=0..=1 pre=owned post=owned
+func_region_effect func=40 slots=0..=1 pre=owned post=owned
+func_region_effect func=41 slots=0..=1 pre=owned post=owned
+func_region_effect func=42 slots=0..=1 pre=owned post=owned
+func_region_effect func=43 slots=0..=1 pre=owned post=owned
+
+data seg 0 {
+  #     0 R_HEALTH: GET /health HTTP/1.1\r\nHost: 127.0.0.1:18080\r\nConnection: keep-alive\r\n\r\n
+  R_HEALTH = hex "474554202f6865616c746820485454502f312e310d0a486f73743a203132372e302e302e313a31383038300d0a436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a"
+  #    71 R_BARE: GET / HTTP/1.1\r\nHost:\r\n\r\n
+  R_BARE = hex "474554202f20485454502f312e310d0a486f73743a0d0a0d0a"
+  #    96 R_MORE: GET /orders/7 HTTP/1.1\r\nHost: h\r\nAccept: */*\r\nUser-Agent: t/1\r\nCookie: a=b\r\n\r\n
+  R_MORE = hex "474554202f6f72646572732f3720485454502f312e310d0a486f73743a20680d0a4163636570743a202a2f2a0d0a557365722d4167656e743a20742f310d0a436f6f6b69653a20613d620d0a0d0a"
+  #   174 R_HEAD: HEAD /health HTTP/1.1\r\nHost: h\r\n\r\n
+  R_HEAD = hex "48454144202f6865616c746820485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   208 R_TEN: GET /health HTTP/1.0\r\n\r\n
+  R_TEN = hex "474554202f6865616c746820485454502f312e300d0a0d0a"
+  #   232 R_TENKA: GET /health HTTP/1.0\r\nConnection: keep-alive\r\n\r\n
+  R_TENKA = hex "474554202f6865616c746820485454502f312e300d0a436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a"
+  #   280 R_CLOSE: GET /health HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n
+  R_CLOSE = hex "474554202f6865616c746820485454502f312e310d0a486f73743a20680d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+  #   332 R_EMPTY: POST /orders HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n
+  R_EMPTY = hex "504f5354202f6f726465727320485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20300d0a0d0a"
+  #   385 R_LEAD: \r\nGET /health HTTP/1.1\r\nHost: h\r\n\r\n
+  R_LEAD = hex "0d0a474554202f6865616c746820485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   420 R_224: GET /pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp...
+  R_224 = hex "474554202f707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707020485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   644 R_225: GET /pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp...
+  R_225 = hex "474554202f70707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707020485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   869 R_QUERY: GET /orders/7?x=1&y=ab&z HTTP/1.1\r\nHost: h\r\n\r\n
+  R_QUERY = hex "474554202f6f72646572732f373f783d3126793d6162267a20485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   915 R_ABS: GET http://a/b/c HTTP/1.1\r\nHost: h\r\n\r\n
+  R_ABS = hex "47455420687474703a2f2f612f622f6320485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   953 R_PCT: GET /a%20b/c HTTP/1.1\r\nHost: h\r\n\r\n
+  R_PCT = hex "474554202f61253230622f6320485454502f312e310d0a486f73743a20680d0a0d0a"
+  #   987 R_QPCT: GET /orders/7?x=1&y=a%20b&z HTTP/1.1\r\nHost: h\r\n\r\n
+  R_QPCT = hex "474554202f6f72646572732f373f783d3126793d6125323062267a20485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1036 R_PLUS: GET /orders?x=1&y=a+b HTTP/1.1\r\nHost: h\r\n\r\n
+  R_PLUS = hex "474554202f6f72646572733f783d3126793d612b6220485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1079 R_AUTH: GET /orders HTTP/1.1\r\nHost: h\r\nAuthorization: Bearer s3cret\r\n\r\n
+  R_AUTH = hex "474554202f6f726465727320485454502f312e310d0a486f73743a20680d0a417574686f72697a6174696f6e3a20426561726572207333637265740d0a0d0a"
+  #  1142 R_KEY: GET /orders HTTP/1.1\r\nHost: h\r\nx-api-key: s3cret\r\n\r\n
+  R_KEY = hex "474554202f6f726465727320485454502f312e310d0a486f73743a20680d0a782d6170692d6b65793a207333637265740d0a0d0a"
+  #  1194 R_KEY2: GET /orders HTTP/1.1\r\nHost: h\r\nX-API-Key: a\r\nX-API-Key: b\r\n\r\n
+  R_KEY2 = hex "474554202f6f726465727320485454502f312e310d0a486f73743a20680d0a582d4150492d4b65793a20610d0a582d4150492d4b65793a20620d0a0d0a"
+  #  1255 R_BODY: POST /orders HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nhello
+  R_BODY = hex "504f5354202f6f726465727320485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20350d0a0d0a68656c6c6f"
+  #  1313 R_CHUNK: POST /orders HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n
+  R_CHUNK = hex "504f5354202f6f726465727320485454502f312e310d0a486f73743a20680d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a350d0a68656c6c6f0d0a300d0a0d0a"
+  #  1390 R_PIPE: GET /health HTTP/1.1\r\nHost: h\r\n\r\nGET /health HTTP/1.1\r\nHost: h\r\n\r\n
+  R_PIPE = hex "474554202f6865616c746820485454502f312e310d0a486f73743a20680d0a0d0a474554202f6865616c746820485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1456 R_NOEND: GET /health HTTP/1.1\r\nHost: h\r\n
+  R_NOEND = hex "474554202f6865616c746820485454502f312e310d0a486f73743a20680d0a"
+  #  1487 R_EXPECT: POST /orders HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n
+  R_EXPECT = hex "504f5354202f6f726465727320485454502f312e310d0a486f73743a20680d0a436f6e74656e742d4c656e6774683a20350d0a4578706563743a203130302d636f6e74696e75650d0a0d0a"
+  #  1562 R_NOHOST: GET /health HTTP/1.1\r\n\r\n
+  R_NOHOST = hex "474554202f6865616c746820485454502f312e310d0a0d0a"
+  #  1586 R_TWOHOST: GET /health HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n
+  R_TWOHOST = hex "474554202f6865616c746820485454502f312e310d0a486f73743a20610d0a486f73743a20620d0a0d0a"
+  #  1628 R_A: GET /orders/1 HTTP/1.1\r\nHost: h\r\n\r\n
+  R_A = hex "474554202f6f72646572732f3120485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1663 R_B: GET /orders/2 HTTP/1.1\r\nHost: h\r\n\r\n
+  R_B = hex "474554202f6f72646572732f3220485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1698 L_X: x
+  L_X = hex "78"
+  #  1699 L_Y: y
+  L_Y = hex "79"
+  #  1700 L_HOST: host
+  L_HOST = hex "686f7374"
+  #  1704 L_NAME: X-Test
+  L_NAME = hex "582d54657374"
+  #  1710 L_JSON: {'status':'ok'}
+  L_JSON = hex "7b22737461747573223a226f6b227d"
+  #  1725 R_NONAME: GET /orders?= HTTP/1.1\r\nHost: h\r\n\r\n
+  R_NONAME = hex "474554202f6f72646572733f3d20485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1760 R_NONAME2: GET /orders?&= HTTP/1.1\r\nHost: h\r\n\r\n
+  R_NONAME2 = hex "474554202f6f72646572733f263d20485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1796 R_NONAME3: GET /orders?=& HTTP/1.1\r\nHost: h\r\n\r\n
+  R_NONAME3 = hex "474554202f6f72646572733f3d2620485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1832 R_NONAME4: GET /orders?=&= HTTP/1.1\r\nHost: h\r\n\r\n
+  R_NONAME4 = hex "474554202f6f72646572733f3d263d20485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1869 R_NOPAIR: GET /orders? HTTP/1.1\r\nHost: h\r\n\r\n
+  R_NOPAIR = hex "474554202f6f72646572733f20485454502f312e310d0a486f73743a20680d0a0d0a"
+  #  1903 R_NOPAIR2: GET /orders?& HTTP/1.1\r\nHost: h\r\n\r\n
+  R_NOPAIR2 = hex "474554202f6f72646572733f2620485454502f312e310d0a486f73743a20680d0a0d0a"
+}
+
+# _lit(dst, pair)
+Func 23
+local %dst = 0
+local %pair = 1
+local %src = 2
+local %n = 3
+local %i = 4
+
+# src = pair >> 32
+$f23_t1 = ShrU %pair 32
+%src = $f23_t1
+# n = pair & 4294967295
+$f23_t2 = BitAnd %pair 4294967295
+%n = $f23_t2
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f23_m3 = CmpLt %i %n
+    $f23_m4 = MaskNot $f23_m3
+    BrIf $f23_m4 1
+    # setbyte(dst + i, cbyte(src + i))
+    $f23_t5 = Add %dst %i
+    $f23_t6 = Add %src %i
+    $f23_u7 = ConstDataLoad u8x1 0 $f23_t6
+    $f23_t8 = Cast $f23_u7
+    $f23_b9 = Cast u8x1 $f23_t8
+    RegionStore u8x1 0 $f23_t5 $f23_b9
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return dst << 32 | n
+$f23_t10 = Shl %dst 32
+$f23_t11 = BitOr $f23_t10 %n
+Return $f23_t11
+End 0
+
+# _put(ctx, pair)
+Func 24
+local %ctx = 0
+local %pair = 1
+
+# return _lit(RX + (ctx - CTX) * 64, pair) & 4294967295
+$f24_t1 = Sub %ctx 1024
+$f24_t2 = Mul $f24_t1 64
+$f24_t3 = Add 1048576 $f24_t2
+$f24_v4 = Call 23($f24_t3, %pair)  # _lit
+$f24_t5 = BitAnd $f24_v4 4294967295
+Return $f24_t5
+End 0
+
+# _parse(ctx, n)
+Func 25
+local %ctx = 0
+local %n = 1
+
+# reset(ctx, 0)
+$f25_v1 = Call 2(%ctx, 0)  # reset
+# return feed(ctx, n)
+$f25_v2 = Call 3(%ctx, %n)  # feed
+Return $f25_v2
+End 0
+
+# _fresh(ctx, n, how)
+Func 26
+local %ctx = 0
+local %n = 1
+local %how = 2
+local %r = 3
+
+# setg(M_SKIP, 0)
+RegionStore i64x1 1 5 0
+# setg(M_BACK, PARSED)
+RegionStore i64x1 1 6 5
+# r = fresh(ctx, n)
+$f26_v1 = Call 4(%ctx, %n)  # fresh
+%r = $f26_v1
+# check(g(M_BACK) == how)
+$f26_t2 = RegionLoad i64x1 1 6
+$f26_m3 = CmpEq $f26_t2 %how
+$f26_m4 = MaskNot $f26_m3
+If $f26_m4
+  $f26_z5 = Div 1 0
+End
+# return r
+Return %r
+End 0
+
+# _save(ctx)
+Func 27
+local %ctx = 0
+local %i = 1
+
+# for i in range(256):
+%i = 0
+Block
+  Loop proof=1
+    $f27_m1 = CmpLt %i 256
+    $f27_m2 = MaskNot $f27_m1
+    BrIf $f27_m2 1
+    # setg(REF + i, g(ctx + i))
+    $f27_t3 = Add 33536 %i
+    $f27_t4 = Add %ctx %i
+    $f27_t5 = RegionLoad i64x1 1 $f27_t4
+    RegionStore i64x1 1 $f27_t3 $f27_t5
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _match(ctx)
+Func 28
+local %ctx = 0
+local %i = 1
+
+# for i in range(256):
+%i = 0
+Block
+  Loop proof=1
+    $f28_m1 = CmpLt %i 256
+    $f28_m2 = MaskNot $f28_m1
+    BrIf $f28_m2 1
+    # check(g(ctx + i) == g(REF + i))
+    $f28_t3 = Add %ctx %i
+    $f28_t4 = RegionLoad i64x1 1 $f28_t3
+    $f28_t5 = Add 33536 %i
+    $f28_t6 = RegionLoad i64x1 1 $f28_t5
+    $f28_m7 = CmpEq $f28_t4 $f28_t6
+    $f28_m8 = MaskNot $f28_m7
+    If $f28_m8
+      $f28_z9 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _keep(span)
+Func 29
+local %span = 0
+local %off = 1
+local %n = 2
+local %i = 3
+
+# off = span >> 32
+$f29_t1 = ShrU %span 32
+%off = $f29_t1
+# n = span & 4294967295
+$f29_t2 = BitAnd %span 4294967295
+%n = $f29_t2
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f29_m3 = CmpLt %i %n
+    $f29_m4 = MaskNot $f29_m3
+    BrIf $f29_m4 1
+    # setbyte(KEEP + i, byte(off + i))
+    $f29_t5 = Add 100000 %i
+    $f29_t6 = Add %off %i
+    $f29_u7 = RegionLoad u8x1 0 $f29_t6
+    $f29_t8 = Cast $f29_u7
+    $f29_b9 = Cast u8x1 $f29_t8
+    RegionStore u8x1 0 $f29_t5 $f29_b9
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return n
+Return %n
+End 0
+
+# _again(span, n)
+Func 30
+local %span = 0
+local %n = 1
+local %off = 2
+local %i = 3
+
+# off = span >> 32
+$f30_t1 = ShrU %span 32
+%off = $f30_t1
+# check(span & 4294967295 == n)
+$f30_t2 = BitAnd %span 4294967295
+$f30_m3 = CmpEq $f30_t2 %n
+$f30_m4 = MaskNot $f30_m3
+If $f30_m4
+  $f30_z5 = Div 1 0
+End
+# for i in range(n):
+%i = 0
+Block
+  Loop proof=1
+    $f30_m6 = CmpLt %i %n
+    $f30_m7 = MaskNot $f30_m6
+    BrIf $f30_m7 1
+    # check(byte(off + i) == byte(KEEP + i))
+    $f30_t8 = Add %off %i
+    $f30_u9 = RegionLoad u8x1 0 $f30_t8
+    $f30_t10 = Cast $f30_u9
+    $f30_t11 = Add 100000 %i
+    $f30_u12 = RegionLoad u8x1 0 $f30_t11
+    $f30_t13 = Cast $f30_u12
+    $f30_m14 = CmpEq $f30_t10 $f30_t13
+    $f30_m15 = MaskNot $f30_m14
+    If $f30_m15
+      $f30_z16 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _use(ctx, what)
+Func 31
+local %ctx = 0
+local %what = 1
+local %k = 2
+
+# if what == 0:
+$f31_m1 = CmpEq %what 0
+If $f31_m1
+  # return 0
+  Return 0
+End
+# setg(ctx + 7, 77)
+$f31_t2 = Add %ctx 7
+RegionStore i64x1 1 $f31_t2 77
+# if what == 1:
+$f31_m3 = CmpEq %what 1
+If $f31_m3
+  # k = segments(ctx) + segment(ctx, 0) + query(ctx, S_X) + query(ctx, S_Y)
+  $f31_v4 = Call 6(%ctx)  # segments
+  $f31_v5 = Call 7(%ctx, 0)  # segment
+  $f31_t6 = Add $f31_v4 $f31_v5
+  $f31_v7 = Call 8(%ctx, 3006477107200001)  # query
+  $f31_t8 = Add $f31_t6 $f31_v7
+  $f31_v9 = Call 8(%ctx, 3006481402167297)  # query
+  $f31_t10 = Add $f31_t8 $f31_v9
+  %k = $f31_t10
+  # k = k + header(ctx, S_HOST) + known(ctx, 8)
+  $f31_v11 = Call 9(%ctx, 3006485697134596)  # header
+  $f31_t12 = Add %k $f31_v11
+  $f31_v13 = Call 10(%ctx, 8)  # known
+  $f31_t14 = Add $f31_t12 $f31_v13
+  %k = $f31_t14
+  # begin(ctx, 201, 1)
+  $f31_v15 = Call 11(%ctx, 201, 1)  # begin
+  # resp_header(ctx, S_NAME, S_X)
+  $f31_v16 = Call 12(%ctx, 3006502877003782, 3006477107200001)  # resp_header
+  # w_str(ctx, g(ctx + 1))
+  $f31_t17 = Add %ctx 1
+  $f31_t18 = RegionLoad i64x1 1 $f31_t17
+  $f31_v19 = Call 15(%ctx, $f31_t18)  # w_str
+  # w_i64(ctx, k)
+  $f31_v20 = Call 16(%ctx, %k)  # w_i64
+  # return finish(ctx)
+  $f31_v21 = Call 5(%ctx)  # finish
+  Return $f31_v21
+End
+# if what == 2:
+$f31_m22 = CmpEq %what 2
+If $f31_m22
+  # k = tx_reserve(ctx, 2)
+  $f31_v23 = Call 17(%ctx, 2)  # tx_reserve
+  %k = $f31_v23
+  # setbyte(k, 123)
+  $f31_b24 = Cast u8x1 123
+  RegionStore u8x1 0 %k $f31_b24
+  # setbyte(k + 1, 125)
+  $f31_t25 = Add %k 1
+  $f31_b26 = Cast u8x1 125
+  RegionStore u8x1 0 $f31_t25 $f31_b26
+  # finish_fast(ctx, 200, 2)
+  $f31_v27 = Call 21(%ctx, 200, 2)  # finish_fast
+  # return finish(ctx)
+  $f31_v28 = Call 5(%ctx)  # finish
+  Return $f31_v28
+End
+# if what == 3:
+$f31_m29 = CmpEq %what 3
+If $f31_m29
+  # respond_json_raw(ctx, 200, S_JSON)
+  $f31_v30 = Call 22(%ctx, 200, 3006528646807567)  # respond_json_raw
+  # return finish(ctx)
+  $f31_v31 = Call 5(%ctx)  # finish
+  Return $f31_v31
+End
+# if what == 4:
+$f31_m32 = CmpEq %what 4
+If $f31_m32
+  # fail(ctx, 404)
+  $f31_v33 = Call 18(%ctx, 404)  # fail
+  # retry_after(ctx, 3)
+  $f31_v34 = Call 13(%ctx, 3)  # retry_after
+  # return finish(ctx)
+  $f31_v35 = Call 5(%ctx)  # finish
+  Return $f31_v35
+End
+# if what == 5:
+$f31_m36 = CmpEq %what 5
+If $f31_m36
+  # fail_with(ctx, 422, S_X, S_JSON)
+  $f31_v37 = Call 19(%ctx, 422, 3006477107200001, 3006528646807567)  # fail_with
+  # return finish(ctx)
+  $f31_v38 = Call 5(%ctx)  # finish
+  Return $f31_v38
+End
+# if what == 6:
+$f31_m39 = CmpEq %what 6
+If $f31_m39
+  # begin(ctx, 200, 2)
+  $f31_v40 = Call 11(%ctx, 200, 2)  # begin
+  # w_raw(ctx, BIG)
+  $f31_v41 = Call 14(%ctx, 1717986918405000)  # w_raw
+  # k = finish(ctx)
+  $f31_v42 = Call 5(%ctx)  # finish
+  %k = $f31_v42
+  # check(g(ctx + 251) != 0)
+  $f31_t43 = Add %ctx 251
+  $f31_t44 = RegionLoad i64x1 1 $f31_t43
+  $f31_m45 = CmpEq $f31_t44 0
+  If $f31_m45
+    $f31_z46 = Div 1 0
+  End
+  # release(ctx)
+  $f31_v47 = Call 20(%ctx)  # release
+  # return k
+  Return %k
+End
+# if what == 7:
+$f31_m48 = CmpEq %what 7
+If $f31_m48
+  # begin(ctx, 200, 1)
+  $f31_v49 = Call 11(%ctx, 200, 1)  # begin
+  # w_str(ctx, S_X)
+  $f31_v50 = Call 15(%ctx, 3006477107200001)  # w_str
+  # return 0
+  Return 0
+End
+# if what == 8:
+$f31_m51 = CmpEq %what 8
+If $f31_m51
+  # setg(ctx + 4, 0)
+  $f31_t52 = Add %ctx 4
+  RegionStore i64x1 1 $f31_t52 0
+  # begin(ctx, 204, 0)
+  $f31_v53 = Call 11(%ctx, 204, 0)  # begin
+  # return finish(ctx)
+  $f31_v54 = Call 5(%ctx)  # finish
+  Return $f31_v54
+End
+# begin(ctx, 200, 2)
+$f31_v55 = Call 11(%ctx, 200, 2)  # begin
+# w_raw(ctx, BIG)
+$f31_v56 = Call 14(%ctx, 1717986918405000)  # w_raw
+# check(g(ctx + 251) != 0)
+$f31_t57 = Add %ctx 251
+$f31_t58 = RegionLoad i64x1 1 $f31_t57
+$f31_m59 = CmpEq $f31_t58 0
+If $f31_m59
+  $f31_z60 = Div 1 0
+End
+# return finish(ctx)
+$f31_v61 = Call 5(%ctx)  # finish
+Return $f31_v61
+End 0
+
+# _case(pair, what, first, second)
+Func 32
+local %pair = 0
+local %what = 1
+local %first = 2
+local %second = 3
+local %n = 4
+local %r = 5
+local %k = 6
+
+# n = _put(CTX, pair)
+$f32_v1 = Call 24(1024, %pair)  # _put
+%n = $f32_v1
+# r = _parse(CTX, n)
+$f32_v2 = Call 25(1024, %n)  # _parse
+%r = $f32_v2
+# _use(CTX, what)
+$f32_v3 = Call 31(1024, %what)  # _use
+# _put(CTX, pair)
+$f32_v4 = Call 24(1024, %pair)  # _put
+# check(_parse(CTX, n) == r)
+$f32_v5 = Call 25(1024, %n)  # _parse
+$f32_m6 = CmpEq $f32_v5 %r
+$f32_m7 = MaskNot $f32_m6
+If $f32_m7
+  $f32_z8 = Div 1 0
+End
+# _save(CTX)
+$f32_v9 = Call 27(1024)  # _save
+# k = _keep(_use(CTX, what))
+$f32_v10 = Call 31(1024, %what)  # _use
+$f32_v11 = Call 29($f32_v10)  # _keep
+%k = $f32_v11
+# _put(CTX, pair)
+$f32_v12 = Call 24(1024, %pair)  # _put
+# check(_fresh(CTX, n, first) == r)
+$f32_v13 = Call 26(1024, %n, %first)  # _fresh
+$f32_m14 = CmpEq $f32_v13 %r
+$f32_m15 = MaskNot $f32_m14
+If $f32_m15
+  $f32_z16 = Div 1 0
+End
+# _use(CTX, what)
+$f32_v17 = Call 31(1024, %what)  # _use
+# _put(CTX, pair)
+$f32_v18 = Call 24(1024, %pair)  # _put
+# check(_fresh(CTX, n, second) == r)
+$f32_v19 = Call 26(1024, %n, %second)  # _fresh
+$f32_m20 = CmpEq $f32_v19 %r
+$f32_m21 = MaskNot $f32_m20
+If $f32_m21
+  $f32_z22 = Div 1 0
+End
+# _match(CTX)
+$f32_v23 = Call 28(1024)  # _match
+# _again(_use(CTX, what), k)
+$f32_v24 = Call 31(1024, %what)  # _use
+$f32_v25 = Call 30($f32_v24, %k)  # _again
+# release(CTX)
+$f32_v26 = Call 20(1024)  # release
+# return r
+Return %r
+End 0
+
+# _remembered(pair)
+Func 33
+local %pair = 0
+local %what = 1
+
+# for what in range(9):
+%what = 0
+Block
+  Loop proof=1
+    $f33_m1 = CmpLt %what 9
+    $f33_m2 = MaskNot $f33_m1
+    BrIf $f33_m2 1
+    # check(_case(pair, what, KEPT, HIT) == 1)
+    $f33_v3 = Call 32(%pair, %what, 11, 0)  # _case
+    $f33_m4 = CmpEq $f33_v3 1
+    $f33_m5 = MaskNot $f33_m4
+    If $f33_m5
+      $f33_z6 = Div 1 0
+    End
+    %what = Add %what 1
+    Br 0
+  End
+End
+# check(_case(pair, 9, KEPT, KEPT) == 1)
+$f33_v7 = Call 32(%pair, 9, 11, 11)  # _case
+$f33_m8 = CmpEq $f33_v7 1
+$f33_m9 = MaskNot $f33_m8
+If $f33_m9
+  $f33_z10 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _parsed(pair)
+Func 34
+local %pair = 0
+local %i = 1
+local %what = 2
+
+# for i in range(MEMO_AT, MEMO_END):
+%i = 1048320
+Block
+  Loop proof=1
+    $f34_m1 = CmpLt %i 1048544
+    $f34_m2 = MaskNot $f34_m1
+    BrIf $f34_m2 1
+    # setbyte(i, 238)
+    $f34_b3 = Cast u8x1 238
+    RegionStore u8x1 0 %i $f34_b3
+    %i = Add %i 1
+    Br 0
+  End
+End
+# for what in range(10):
+%what = 0
+Block
+  Loop proof=1
+    $f34_m4 = CmpLt %what 10
+    $f34_m5 = MaskNot $f34_m4
+    BrIf $f34_m5 1
+    # check(_case(pair, what, PARSED, PARSED) == 1)
+    $f34_v6 = Call 32(%pair, %what, 5, 5)  # _case
+    $f34_m7 = CmpEq $f34_v6 1
+    $f34_m8 = MaskNot $f34_m7
+    If $f34_m8
+      $f34_z9 = Div 1 0
+    End
+    %what = Add %what 1
+    Br 0
+  End
+End
+# for i in range(MEMO_AT, MEMO_END):
+%i = 1048320
+Block
+  Loop proof=1
+    $f34_m10 = CmpLt %i 1048544
+    $f34_m11 = MaskNot $f34_m10
+    BrIf $f34_m11 1
+    # check(byte(i) == 238)
+    $f34_u12 = RegionLoad u8x1 0 %i
+    $f34_t13 = Cast $f34_u12
+    $f34_m14 = CmpEq $f34_t13 238
+    $f34_m15 = MaskNot $f34_m14
+    If $f34_m15
+      $f34_z16 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _refused(pair, code)
+Func 35
+local %pair = 0
+local %code = 1
+
+# check(_case(pair, 0, PARSED, PARSED) == code)
+$f35_v1 = Call 32(%pair, 0, 5, 5)  # _case
+$f35_m2 = CmpEq $f35_v1 %code
+$f35_m3 = MaskNot $f35_m2
+If $f35_m3
+  $f35_z4 = Div 1 0
+End
+# check(_case(pair, 4, PARSED, PARSED) == code)
+$f35_v5 = Call 32(%pair, 4, 5, 5)  # _case
+$f35_m6 = CmpEq $f35_v5 %code
+$f35_m7 = MaskNot $f35_m6
+If $f35_m7
+  $f35_z8 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _flips(pair, bits)
+Func 36
+local %pair = 0
+local %bits = 1
+local %n = 2
+local %k = 3
+local %r = 4
+
+# n = pair & 4294967295
+$f36_t1 = BitAnd %pair 4294967295
+%n = $f36_t1
+# for k in range(n):
+%k = 0
+Block
+  Loop proof=1
+    $f36_m2 = CmpLt %k %n
+    $f36_m3 = MaskNot $f36_m2
+    BrIf $f36_m3 1
+    # _put(CTX, pair)
+    $f36_v4 = Call 24(1024, %pair)  # _put
+    # reset(CTX, 0)
+    $f36_v5 = Call 2(1024, 0)  # reset
+    # check(_fresh(CTX, n, KEPT) == 1)
+    $f36_v6 = Call 26(1024, %n, 11)  # _fresh
+    $f36_m7 = CmpEq $f36_v6 1
+    $f36_m8 = MaskNot $f36_m7
+    If $f36_m8
+      $f36_z9 = Div 1 0
+    End
+    # check(_fresh(CTX, n, HIT) == 1)
+    $f36_v10 = Call 26(1024, %n, 0)  # _fresh
+    $f36_m11 = CmpEq $f36_v10 1
+    $f36_m12 = MaskNot $f36_m11
+    If $f36_m12
+      $f36_z13 = Div 1 0
+    End
+    # setbyte(RX + k, byte(RX + k) ^ bits)
+    $f36_t14 = Add 1048576 %k
+    $f36_t15 = Add 1048576 %k
+    $f36_u16 = RegionLoad u8x1 0 $f36_t15
+    $f36_t17 = Cast $f36_u16
+    $f36_t18 = BitXor $f36_t17 %bits
+    $f36_b19 = Cast u8x1 $f36_t18
+    RegionStore u8x1 0 $f36_t14 $f36_b19
+    # setg(M_BACK, PARSED)
+    RegionStore i64x1 1 6 5
+    # r = fresh(CTX, n)
+    $f36_v20 = Call 4(1024, %n)  # fresh
+    %r = $f36_v20
+    # check(g(M_BACK) != HIT)
+    $f36_t21 = RegionLoad i64x1 1 6
+    $f36_m22 = CmpEq $f36_t21 0
+    If $f36_m22
+      $f36_z23 = Div 1 0
+    End
+    # _save(CTX)
+    $f36_v24 = Call 27(1024)  # _save
+    # check(_parse(CTX, n) == r)
+    $f36_v25 = Call 25(1024, %n)  # _parse
+    $f36_m26 = CmpEq $f36_v25 %r
+    $f36_m27 = MaskNot $f36_m26
+    If $f36_m27
+      $f36_z28 = Div 1 0
+    End
+    # _match(CTX)
+    $f36_v29 = Call 28(1024)  # _match
+    %k = Add %k 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _cuts(pair)
+Func 37
+local %pair = 0
+local %n = 1
+local %k = 2
+
+# n = _put(CTX, pair)
+$f37_v1 = Call 24(1024, %pair)  # _put
+%n = $f37_v1
+# for k in range(1, n):
+%k = 1
+Block
+  Loop proof=1
+    $f37_m2 = CmpLt %k %n
+    $f37_m3 = MaskNot $f37_m2
+    BrIf $f37_m3 1
+    # reset(CTX, 0)
+    $f37_v4 = Call 2(1024, 0)  # reset
+    # check(_fresh(CTX, n, KEPT) == 1)
+    $f37_v5 = Call 26(1024, %n, 11)  # _fresh
+    $f37_m6 = CmpEq $f37_v5 1
+    $f37_m7 = MaskNot $f37_m6
+    If $f37_m7
+      $f37_z8 = Div 1 0
+    End
+    # check(_fresh(CTX, k, PARSED) == 0)
+    $f37_v9 = Call 26(1024, %k, 5)  # _fresh
+    $f37_m10 = CmpEq $f37_v9 0
+    $f37_m11 = MaskNot $f37_m10
+    If $f37_m11
+      $f37_z12 = Div 1 0
+    End
+    # check(feed(CTX, n - k) == 1)
+    $f37_t13 = Sub %n %k
+    $f37_v14 = Call 3(1024, $f37_t13)  # feed
+    $f37_m15 = CmpEq $f37_v14 1
+    $f37_m16 = MaskNot $f37_m15
+    If $f37_m16
+      $f37_z17 = Div 1 0
+    End
+    # _save(CTX)
+    $f37_v18 = Call 27(1024)  # _save
+    # check(_parse(CTX, k) == 0)
+    $f37_v19 = Call 25(1024, %k)  # _parse
+    $f37_m20 = CmpEq $f37_v19 0
+    $f37_m21 = MaskNot $f37_m20
+    If $f37_m21
+      $f37_z22 = Div 1 0
+    End
+    # check(feed(CTX, n - k) == 1)
+    $f37_t23 = Sub %n %k
+    $f37_v24 = Call 3(1024, $f37_t23)  # feed
+    $f37_m25 = CmpEq $f37_v24 1
+    $f37_m26 = MaskNot $f37_m25
+    If $f37_m26
+      $f37_z27 = Div 1 0
+    End
+    # _match(CTX)
+    $f37_v28 = Call 28(1024)  # _match
+    # check(_fresh(CTX, n, KEPT) == 1)
+    $f37_v29 = Call 26(1024, %n, 11)  # _fresh
+    $f37_m30 = CmpEq $f37_v29 1
+    $f37_m31 = MaskNot $f37_m30
+    If $f37_m31
+      $f37_z32 = Div 1 0
+    End
+    %k = Add %k 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _slots(pair)
+Func 38
+local %pair = 0
+local %n = 1
+
+# n = _put(CTX, pair)
+$f38_v1 = Call 24(1024, %pair)  # _put
+%n = $f38_v1
+# _put(CTX2, pair)
+$f38_v2 = Call 24(1280, %pair)  # _put
+# reset(CTX, 0)
+$f38_v3 = Call 2(1024, 0)  # reset
+# check(_fresh(CTX, n, KEPT) == 1)
+$f38_v4 = Call 26(1024, %n, 11)  # _fresh
+$f38_m5 = CmpEq $f38_v4 1
+$f38_m6 = MaskNot $f38_m5
+If $f38_m6
+  $f38_z7 = Div 1 0
+End
+# check(_fresh(CTX2, n, KEPT) == 1)
+$f38_v8 = Call 26(1280, %n, 11)  # _fresh
+$f38_m9 = CmpEq $f38_v8 1
+$f38_m10 = MaskNot $f38_m9
+If $f38_m10
+  $f38_z11 = Div 1 0
+End
+# check(g(CTX2 + 1) >> 32 == RX2 + 4)
+$f38_t12 = RegionLoad i64x1 1 1281
+$f38_t13 = ShrU $f38_t12 32
+$f38_m14 = CmpEq $f38_t13 1064964
+$f38_m15 = MaskNot $f38_m14
+If $f38_m15
+  $f38_z16 = Div 1 0
+End
+# check(_fresh(CTX2, n, HIT) == 1)
+$f38_v17 = Call 26(1280, %n, 0)  # _fresh
+$f38_m18 = CmpEq $f38_v17 1
+$f38_m19 = MaskNot $f38_m18
+If $f38_m19
+  $f38_z20 = Div 1 0
+End
+# check(_fresh(CTX, n, KEPT) == 1)
+$f38_v21 = Call 26(1024, %n, 11)  # _fresh
+$f38_m22 = CmpEq $f38_v21 1
+$f38_m23 = MaskNot $f38_m22
+If $f38_m23
+  $f38_z24 = Div 1 0
+End
+# check(_parse(CTX2, n) == 1)
+$f38_v25 = Call 25(1280, %n)  # _parse
+$f38_m26 = CmpEq $f38_v25 1
+$f38_m27 = MaskNot $f38_m26
+If $f38_m27
+  $f38_z28 = Div 1 0
+End
+# check(_fresh(CTX, n, HIT) == 1)
+$f38_v29 = Call 26(1024, %n, 0)  # _fresh
+$f38_m30 = CmpEq $f38_v29 1
+$f38_m31 = MaskNot $f38_m30
+If $f38_m31
+  $f38_z32 = Div 1 0
+End
+# check(g(CTX + 1) >> 32 == RX + 4)
+$f38_t33 = RegionLoad i64x1 1 1025
+$f38_t34 = ShrU $f38_t33 32
+$f38_m35 = CmpEq $f38_t34 1048580
+$f38_m36 = MaskNot $f38_m35
+If $f38_m36
+  $f38_z37 = Div 1 0
+End
+# check(_parse(CTX, n) == 1)
+$f38_v38 = Call 25(1024, %n)  # _parse
+$f38_m39 = CmpEq $f38_v38 1
+$f38_m40 = MaskNot $f38_m39
+If $f38_m40
+  $f38_z41 = Div 1 0
+End
+# check(_fresh(CTX, n, KEPT) == 1)
+$f38_v42 = Call 26(1024, %n, 11)  # _fresh
+$f38_m43 = CmpEq $f38_v42 1
+$f38_m44 = MaskNot $f38_m43
+If $f38_m44
+  $f38_z45 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _backoff(a, b)
+Func 39
+local %a = 0
+local %b = 1
+local %kept = 2
+local %n = 3
+local %i = 4
+
+# reset(CTX, 0)
+$f39_v1 = Call 2(1024, 0)  # reset
+# setg(M_SKIP, 0)
+RegionStore i64x1 1 5 0
+# setg(M_BACK, 0)
+RegionStore i64x1 1 6 0
+# kept = 0
+%kept = 0
+# n = a & 4294967295
+$f39_t2 = BitAnd %a 4294967295
+%n = $f39_t2
+# for i in range(500):
+%i = 0
+Block
+  Loop proof=1
+    $f39_m3 = CmpLt %i 500
+    $f39_m4 = MaskNot $f39_m3
+    BrIf $f39_m4 1
+    # check(_put(CTX, a) == n)
+    $f39_v5 = Call 24(1024, %a)  # _put
+    $f39_m6 = CmpEq $f39_v5 %n
+    $f39_m7 = MaskNot $f39_m6
+    If $f39_m7
+      $f39_z8 = Div 1 0
+    End
+    # check(fresh(CTX, n) == 1)
+    $f39_v9 = Call 4(1024, %n)  # fresh
+    $f39_m10 = CmpEq $f39_v9 1
+    $f39_m11 = MaskNot $f39_m10
+    If $f39_m11
+      $f39_z12 = Div 1 0
+    End
+    # if g(M_CTX) == CTX:
+    $f39_t13 = RegionLoad i64x1 1 2
+    $f39_m14 = CmpEq $f39_t13 1024
+    If $f39_m14
+      # kept += 1
+      %kept = Add %kept 1
+    End
+    # check(_put(CTX, b) == n)
+    $f39_v15 = Call 24(1024, %b)  # _put
+    $f39_m16 = CmpEq $f39_v15 %n
+    $f39_m17 = MaskNot $f39_m16
+    If $f39_m17
+      $f39_z18 = Div 1 0
+    End
+    # check(fresh(CTX, n) == 1)
+    $f39_v19 = Call 4(1024, %n)  # fresh
+    $f39_m20 = CmpEq $f39_v19 1
+    $f39_m21 = MaskNot $f39_m20
+    If $f39_m21
+      $f39_z22 = Div 1 0
+    End
+    # if g(M_CTX) == CTX:
+    $f39_t23 = RegionLoad i64x1 1 2
+    $f39_m24 = CmpEq $f39_t23 1024
+    If $f39_m24
+      # kept += 1
+      %kept = Add %kept 1
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# check(kept == 20)
+$f39_m25 = CmpEq %kept 20
+$f39_m26 = MaskNot $f39_m25
+If $f39_m26
+  $f39_z27 = Div 1 0
+End
+# check(g(M_BACK) == 63)
+$f39_t28 = RegionLoad i64x1 1 6
+$f39_m29 = CmpEq $f39_t28 63
+$f39_m30 = MaskNot $f39_m29
+If $f39_m30
+  $f39_z31 = Div 1 0
+End
+# for i in range(65):
+%i = 0
+Block
+  Loop proof=1
+    $f39_m32 = CmpLt %i 65
+    $f39_m33 = MaskNot $f39_m32
+    BrIf $f39_m33 1
+    # check(fresh(CTX, n) == 1)
+    $f39_v34 = Call 4(1024, %n)  # fresh
+    $f39_m35 = CmpEq $f39_v34 1
+    $f39_m36 = MaskNot $f39_m35
+    If $f39_m36
+      $f39_z37 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# check(g(M_BACK) == 0)
+$f39_t38 = RegionLoad i64x1 1 6
+$f39_m39 = CmpEq $f39_t38 0
+$f39_m40 = MaskNot $f39_m39
+If $f39_m40
+  $f39_z41 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _date(pair)
+Func 40
+local %pair = 0
+local %n = 1
+local %k = 2
+local %off = 3
+local %same = 4
+local %i = 5
+
+# n = _put(CTX, pair)
+$f40_v1 = Call 24(1024, %pair)  # _put
+%n = $f40_v1
+# tick(1700000000)
+$f40_v2 = Call 1(1700000000)  # tick
+# reset(CTX, 0)
+$f40_v3 = Call 2(1024, 0)  # reset
+# check(_fresh(CTX, n, KEPT) == 1)
+$f40_v4 = Call 26(1024, %n, 11)  # _fresh
+$f40_m5 = CmpEq $f40_v4 1
+$f40_m6 = MaskNot $f40_m5
+If $f40_m6
+  $f40_z7 = Div 1 0
+End
+# k = _keep(_use(CTX, 3))
+$f40_v8 = Call 31(1024, 3)  # _use
+$f40_v9 = Call 29($f40_v8)  # _keep
+%k = $f40_v9
+# tick(1700000001)
+$f40_v10 = Call 1(1700000001)  # tick
+# check(_fresh(CTX, n, HIT) == 1)
+$f40_v11 = Call 26(1024, %n, 0)  # _fresh
+$f40_m12 = CmpEq $f40_v11 1
+$f40_m13 = MaskNot $f40_m12
+If $f40_m13
+  $f40_z14 = Div 1 0
+End
+# off = _use(CTX, 3) >> 32
+$f40_v15 = Call 31(1024, 3)  # _use
+$f40_t16 = ShrU $f40_v15 32
+%off = $f40_t16
+# same = 0
+%same = 0
+# for i in range(k):
+%i = 0
+Block
+  Loop proof=1
+    $f40_m17 = CmpLt %i %k
+    $f40_m18 = MaskNot $f40_m17
+    BrIf $f40_m18 1
+    # if byte(off + i) == byte(KEEP + i):
+    $f40_t19 = Add %off %i
+    $f40_u20 = RegionLoad u8x1 0 $f40_t19
+    $f40_t21 = Cast $f40_u20
+    $f40_t22 = Add 100000 %i
+    $f40_u23 = RegionLoad u8x1 0 $f40_t22
+    $f40_t24 = Cast $f40_u23
+    $f40_m25 = CmpEq $f40_t21 $f40_t24
+    If $f40_m25
+      # same += 1
+      %same = Add %same 1
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# check(same == k - 1)
+$f40_t26 = Sub %k 1
+$f40_m27 = CmpEq %same $f40_t26
+$f40_m28 = MaskNot $f40_m27
+If $f40_m28
+  $f40_z29 = Div 1 0
+End
+# return 0
+Return 0
+End 0
+
+# _edges(pair)
+Func 41
+local %pair = 0
+local %n = 1
+local %i = 2
+
+# n = _put(CTX, pair)
+$f41_v1 = Call 24(1024, %pair)  # _put
+%n = $f41_v1
+# for i in range(TEMPLATES_END, MEMO_AT):
+%i = 1048314
+Block
+  Loop proof=1
+    $f41_m2 = CmpLt %i 1048320
+    $f41_m3 = MaskNot $f41_m2
+    BrIf $f41_m3 1
+    # setbyte(i, 238)
+    $f41_b4 = Cast u8x1 238
+    RegionStore u8x1 0 %i $f41_b4
+    %i = Add %i 1
+    Br 0
+  End
+End
+# for i in range(MEMO_END, INTERIM):
+%i = 1048544
+Block
+  Loop proof=1
+    $f41_m5 = CmpLt %i 1048551
+    $f41_m6 = MaskNot $f41_m5
+    BrIf $f41_m6 1
+    # setbyte(i, 238)
+    $f41_b7 = Cast u8x1 238
+    RegionStore u8x1 0 %i $f41_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+# reset(CTX, 0)
+$f41_v8 = Call 2(1024, 0)  # reset
+# check(_fresh(CTX, n, KEPT) == 1)
+$f41_v9 = Call 26(1024, %n, 11)  # _fresh
+$f41_m10 = CmpEq $f41_v9 1
+$f41_m11 = MaskNot $f41_m10
+If $f41_m11
+  $f41_z12 = Div 1 0
+End
+# check(_fresh(CTX, n, HIT) == 1)
+$f41_v13 = Call 26(1024, %n, 0)  # _fresh
+$f41_m14 = CmpEq $f41_v13 1
+$f41_m15 = MaskNot $f41_m14
+If $f41_m15
+  $f41_z16 = Div 1 0
+End
+# for i in range(TEMPLATES_END, MEMO_AT):
+%i = 1048314
+Block
+  Loop proof=1
+    $f41_m17 = CmpLt %i 1048320
+    $f41_m18 = MaskNot $f41_m17
+    BrIf $f41_m18 1
+    # check(byte(i) == 238)
+    $f41_u19 = RegionLoad u8x1 0 %i
+    $f41_t20 = Cast $f41_u19
+    $f41_m21 = CmpEq $f41_t20 238
+    $f41_m22 = MaskNot $f41_m21
+    If $f41_m22
+      $f41_z23 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# for i in range(MEMO_END, INTERIM):
+%i = 1048544
+Block
+  Loop proof=1
+    $f41_m24 = CmpLt %i 1048551
+    $f41_m25 = MaskNot $f41_m24
+    BrIf $f41_m25 1
+    # check(byte(i) == 238)
+    $f41_u26 = RegionLoad u8x1 0 %i
+    $f41_t27 = Cast $f41_u26
+    $f41_m28 = CmpEq $f41_t27 238
+    $f41_m29 = MaskNot $f41_m28
+    If $f41_m29
+      $f41_z30 = Div 1 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+# return 0
+Return 0
+End 0
+
+# _text()
+Func 42
+
+# _lit(AT_X, L_X)
+$f42_v1 = Call 23(700000, 7292854468609)  # _lit
+# _lit(AT_Y, L_Y)
+$f42_v2 = Call 23(700001, 7297149435905)  # _lit
+# _lit(AT_HOST, L_HOST)
+$f42_v3 = Call 23(700002, 7301444403204)  # _lit
+# _lit(AT_NAME, L_NAME)
+$f42_v4 = Call 23(700006, 7318624272390)  # _lit
+# _lit(AT_JSON, L_JSON)
+$f42_v5 = Call 23(700012, 7344394076175)  # _lit
+# return 0
+Return 0
+End 0
+
+# main()
+Func test::main
+
+# init()
+$f43_v1 = Call 0()  # init
+# tick(1700000000)
+$f43_v2 = Call 1(1700000000)  # tick
+# _text()
+$f43_v3 = Call 42()  # _text
+# _remembered(R_HEALTH)
+$f43_v4 = Call 33(71)  # _remembered
+# _remembered(R_BARE)
+$f43_v5 = Call 33(304942678041)  # _remembered
+# _remembered(R_MORE)
+$f43_v6 = Call 33(412316860494)  # _remembered
+# _remembered(R_HEAD)
+$f43_v7 = Call 33(747324309538)  # _remembered
+# _remembered(R_TEN)
+$f43_v8 = Call 33(893353197592)  # _remembered
+# _remembered(R_TENKA)
+$f43_v9 = Call 33(996432412720)  # _remembered
+# _remembered(R_CLOSE)
+$f43_v10 = Call 33(1202590842932)  # _remembered
+# _remembered(R_EMPTY)
+$f43_v11 = Call 33(1425929142325)  # _remembered
+# _remembered(R_LEAD)
+$f43_v12 = Call 33(1653562408995)  # _remembered
+# _remembered(R_224)
+$f43_v13 = Call 33(1803886264544)  # _remembered
+# _parsed(R_225)
+$f43_v14 = Call 34(2765958938849)  # _parsed
+# _parsed(R_QUERY)
+$f43_v15 = Call 34(3732326580270)  # _parsed
+# _parsed(R_ABS)
+$f43_v16 = Call 34(3929895075878)  # _parsed
+# _parsed(R_PCT)
+$f43_v17 = Call 34(4093103833122)  # _parsed
+# _parsed(R_QPCT)
+$f43_v18 = Call 34(4239132721201)  # _parsed
+# _parsed(R_PLUS)
+$f43_v19 = Call 34(4449586118699)  # _parsed
+# _parsed(R_NONAME)
+$f43_v52 = Call 34(7408818585635)  # _parsed
+# _parsed(R_NONAME2)
+$f43_v53 = Call 34(7559142440996)  # _parsed
+# _parsed(R_NONAME3)
+$f43_v54 = Call 34(7713761263652)  # _parsed
+# _parsed(R_NONAME4)
+$f43_v55 = Call 34(7868380086309)  # _parsed
+# _remembered(R_NOPAIR)
+$f43_v56 = Call 33(8027293876258)  # _remembered
+# _remembered(R_NOPAIR2)
+$f43_v57 = Call 33(8173322764323)  # _remembered
+# _parsed(R_AUTH)
+$f43_v20 = Call 34(4634269712447)  # _parsed
+# _parsed(R_KEY)
+$f43_v21 = Call 34(4904852652084)  # _parsed
+# _parsed(R_KEY2)
+$f43_v22 = Call 34(5128190951485)  # _parsed
+# _parsed(R_BODY)
+$f43_v23 = Call 34(5390183956538)  # _parsed
+# _parsed(R_CHUNK)
+$f43_v24 = Call 34(5639292059725)  # _parsed
+# _parsed(R_PIPE)
+$f43_v25 = Call 34(5970004541506)  # _parsed
+# _refused(R_NOEND, 0)
+$f43_v26 = Call 35(6253472383007, 0)  # _refused
+# _refused(R_EXPECT, 2)
+$f43_v27 = Call 35(6386616369227, 2)  # _refused
+# _refused(R_NOHOST, -400)
+$f43_v28 = Call 35(6708738916376, -400)  # _refused
+# _refused(R_TWOHOST, -400)
+$f43_v29 = Call 35(6811818131498, -400)  # _refused
+# _flips(R_HEALTH, 1)
+$f43_v30 = Call 36(71, 1)  # _flips
+# _flips(R_HEALTH, 32)
+$f43_v31 = Call 36(71, 32)  # _flips
+# _flips(R_MORE, 128)
+$f43_v32 = Call 36(412316860494, 128)  # _flips
+# _cuts(R_HEALTH)
+$f43_v33 = Call 37(71)  # _cuts
+# _slots(R_HEALTH)
+$f43_v34 = Call 38(71)  # _slots
+# _backoff(R_A, R_B)
+$f43_v35 = Call 39(6992206757923, 7142530613283)  # _backoff
+# _date(R_HEALTH)
+$f43_v36 = Call 40(71)  # _date
+# _edges(R_224)
+$f43_v37 = Call 41(1803886264544)  # _edges
+# check(g(M_CTX) == CTX)
+$f43_t38 = RegionLoad i64x1 1 2
+$f43_m39 = CmpEq $f43_t38 1024
+$f43_m40 = MaskNot $f43_m39
+If $f43_m40
+  $f43_z41 = Div 1 0
+End
+# init()
+$f43_v42 = Call 0()  # init
+# check(g(M_CTX) == 0)
+$f43_t43 = RegionLoad i64x1 1 2
+$f43_m44 = CmpEq $f43_t43 0
+$f43_m45 = MaskNot $f43_m44
+If $f43_m45
+  $f43_z46 = Div 1 0
+End
+# check(_fresh(CTX, _put(CTX, R_HEALTH), KEPT) == 1)
+$f43_v47 = Call 24(1024, 71)  # _put
+$f43_v48 = Call 26(1024, $f43_v47, 11)  # _fresh
+$f43_m49 = CmpEq $f43_v48 1
+$f43_m50 = MaskNot $f43_m49
+If $f43_m50
+  $f43_z51 = Div 1 0
+End
+# return 0
+Return 0
+End 0

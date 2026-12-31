@@ -28,8 +28,8 @@ class Lib:
                     effects[int(m[1])] = _slots(m[2])
                 elif m := re.match(r"proof \S+ rule=func_region_effect func=(\d+) slot=(\d+)", line):
                     effects.setdefault(int(m[1]), []).append(int(m[2]))
-                elif m := re.match(r"proof \S+ rule=region_decl target=(\d+) lo=0 hi=(\d+) witness=(\S+)", line):
-                    decls[int(m[1])] = (int(m[2]), m[3])
+                elif m := re.match(r"proof \S+ rule=region_decl target=(\d+) lo=(\d+) hi=(\d+) witness=(\S+)", line):
+                    decls[int(m[1])] = (int(m[2]), int(m[3]), m[4])
         for slot, (name, owned) in slots.items():
             if owned and slot in decls:
                 self.regions[name] = decls[slot]
@@ -181,8 +181,8 @@ class Program:
         out.append("")
         out.append("proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0")
         for r, i in slot.items():
-            hi, witness = self.lib.regions[r]
-            out.append("proof auto rule=region_decl target=%d lo=0 hi=%d witness=%s" % (i, hi, witness))
+            lo, hi, witness = self.lib.regions[r]
+            out.append("proof auto rule=region_decl target=%d lo=%d hi=%d witness=%s" % (i, lo, hi, witness))
 
         def sig(fid, params, result):
             out.append("proof auto rule=func_sig target=%d lo=%d hi=%s witness=%s"

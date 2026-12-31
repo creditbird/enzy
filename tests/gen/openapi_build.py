@@ -376,8 +376,8 @@ import func enzy_schema::validate_ManualItem 3
 import func enzy_schema::get_ManualItem_qty 4
 export func man::post 5
 proof 1 rule=loop_bound target=0 lo=0 hi=1000000 witness=0
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
-proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
 proof auto rule=region_decl target=2 lo=0 hi=4194304 witness=u8:plain
 proof auto rule=region_decl target=3 lo=0 hi=4194304 witness=i64:plain
 proof auto rule=region_decl target=4 lo=0 hi=256 witness=i64:plain
@@ -473,8 +473,8 @@ import region enzy.buf 0
 import region enzy.meta 1
 import func enzy_wire::begin 0
 export func un::ping 1
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
-proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
 proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
 func_region_effect func=0 slots=0,1 pre=owned post=owned
@@ -537,8 +537,8 @@ import region enzy.buf 0
 import region enzy.meta 1
 import func enzy_wire::begin 0
 export func mini::ping 1
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
-proof auto rule=region_decl target=1 lo=0 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
 proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
 proof auto rule=func_sig target=1 lo=1 hi=i64 witness=i64
 func_region_effect func=0 slots=0,1 pre=owned post=owned
@@ -573,7 +573,7 @@ def test_build_and_cli_errors(enzy, work):
     base = '''cap 0x0
 import region enzy.buf 0
 export func m::h 0
-proof auto rule=region_decl target=0 lo=0 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
 proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
 func_region_effect func=0 slot=0 pre=owned post=owned
 # @route GET /a
