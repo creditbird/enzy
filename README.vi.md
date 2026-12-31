@@ -94,10 +94,10 @@ UPDATE authors SET active = $2 WHERE id = $1;
 
 | Đối tượng | Kích thước | Khởi động lạnh | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy Thế hệ v3** | **168.3 KiB** | **1.63 ms** (`1.43 ms` đo riêng) | **6.55 MiB** | **209,947 rps** (`p99 0.43 ms`) | **138,677 rps** (`p99 0.60 ms`) | **87,125 rps** (`p99 1.04 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.01 ms | 19.09 MiB | 201,504 rps (`p99 0.51 ms`) | 122,128 rps (`p99 0.74 ms`) | 73,049 rps (`p99 1.28 ms`) |
+| **Enzy Thế hệ v3** | **168.3 KiB** | **1.63 ms** (`1.43 ms` đo riêng) | **6.55 MiB** | **209,947 rps** (`p99 0.43 ms`) | **138,677 rps** (`p99 0.61 ms`) | **87,125 rps** (`p99 1.04 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.01 ms | 19.09 MiB | 201,504 rps (`p99 0.51 ms`) | 122,128 rps (`p99 0.74 ms`) | 73,049 rps (`p99 1.29 ms`) |
 | Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.26 ms | 13.50 MiB | 142,904 rps (`p99 0.66 ms`) | 89,010 rps (`p99 0.92 ms`) | 53,179 rps (`p99 1.40 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.15 ms | 73.06 MiB | 121,123 rps (`p99 0.80 ms`) | 64,520 rps (`p99 1.49 ms`) | 37,150 rps (`p99 2.67 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.15 ms | 73.06 MiB | 121,123 rps (`p99 0.80 ms`) | 64,521 rps (`p99 1.49 ms`) | 37,150 rps (`p99 2.67 ms`) |
 | Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.90 ms | 24.20 MiB | 72,671 rps (`p99 2.03 ms`) | 38,253 rps (`p99 2.28 ms`) | 26,688 rps (`p99 3.12 ms`) |
 
 **Tiến hoá 6 thế hệ (trung vị `c=64` trên 1 nhân CPU khoá cứng, `0` lỗi):**
@@ -111,7 +111,7 @@ UPDATE authors SET active = $2 WHERE id = $1;
 | Thế hệ v2.1 (Rul thuần) | 7.70 MiB (`0 KiB` huge) | 183,197 rps (đỉnh 281.4k) | 116,362 rps (đỉnh 175.7k) | 73,051 rps (đỉnh 100.9k) | 0.0165 (giảm 122.6×) |
 | **Thế hệ v3** | **6.55 MiB** (`0 KiB` huge) | **209,947 rps** (đỉnh **304.8k**) | **138,677 rps** (đỉnh **155.9k**) | **87,125 rps** (đỉnh **94.6k**) | **0.0198** (giảm **102.6×**) |
 
-*(Đạt `104.2%–119.3%` hiệu năng C++ `uWebSockets` và dẫn trước ở `9/9` ô, thắng Rust Axum `+34.3%–63.8%` trên toàn bộ `9/9` ô, biên dịch `37.39 ms` link+build / `40.10 ms` trọn gói, `0 KiB` `AnonHugePages` dưới `THP=always`, `enzy_auth::check_api_key` `79.65 ns/call`, và `0.0000` syscall `clock_gettime`/req. Tải `GET /health` lặp lại đúng một request nên Thế hệ v3 không phân tích lại: với `256` request khác nhau, Enzy đạt `109.6%` / `102.2%` / `100.5%` so với C++ ở `c=1` / `c=16` / `c=64`. `70/225` phép đo phải đo lại vì máy có chương trình khác chiếm CPU; lượt đầu chưa đo lại như vậy đạt `90.9%–129.4%` hiệu năng C++ và dẫn trước ở `5/9` ô. Các giá trị đỉnh của Enzy đều thuộc vòng 1, khi Enzy chạy đầu tiên; bỏ vòng này, Enzy vẫn dẫn trước C++ ở `9/9` ô. Xem [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) để đọc toàn bộ báo cáo 6 thế hệ, các lưu ý và bảng đối chiếu `io_uring` vs `epoll`.)*
+*(Đạt `104.2%–119.3%` hiệu năng C++ `uWebSockets` và dẫn trước ở `9/9` ô, thắng Rust Axum `+34.3%–63.8%` trên toàn bộ `9/9` ô, biên dịch `37.39 ms` link+build / `40.10 ms` trọn gói, `0 KiB` `AnonHugePages` dưới `THP=always`, `enzy_auth::check_api_key` `79.65 ns/call`, và `0.0000` syscall `clock_gettime`/req. Tải `GET /health` lặp lại đúng một request nên Thế hệ v3 không phân tích lại: với `256` request khác nhau, Enzy đạt `109.6%` / `102.2%` / `100.5%` so với C++ ở `c=1` / `c=16` / `c=64`, trong đó hai mức sau gần như ngang nhau. `70/225` phép đo phải đo lại vì máy có chương trình khác chiếm CPU; lượt đầu chưa đo lại như vậy đạt `90.9%–129.4%` hiệu năng C++ và dẫn trước ở `5/9` ô. Các giá trị đỉnh của Enzy đều thuộc vòng 1, khi Enzy chạy đầu tiên; bỏ vòng này, Enzy vẫn dẫn trước C++ ở `9/9` ô. Xem [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) để đọc toàn bộ báo cáo 6 thế hệ, các lưu ý và bảng đối chiếu `io_uring` vs `epoll`.)*
 
 ## Trạng thái v0.1.1 & Tài liệu
 

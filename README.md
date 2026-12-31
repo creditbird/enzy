@@ -94,10 +94,10 @@ Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`
 
 | Target | Artifact Size | Cold Start | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **Enzy Gen v3** | **168.3 KiB** | **1.63 ms** (`1.43 ms` dedicated) | **6.55 MiB** | **209,947 rps** (`p99 0.43 ms`) | **138,677 rps** (`p99 0.60 ms`) | **87,125 rps** (`p99 1.04 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.01 ms | 19.09 MiB | 201,504 rps (`p99 0.51 ms`) | 122,128 rps (`p99 0.74 ms`) | 73,049 rps (`p99 1.28 ms`) |
+| **Enzy Gen v3** | **168.3 KiB** | **1.63 ms** (`1.43 ms` dedicated) | **6.55 MiB** | **209,947 rps** (`p99 0.43 ms`) | **138,677 rps** (`p99 0.61 ms`) | **87,125 rps** (`p99 1.04 ms`) |
+| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.01 ms | 19.09 MiB | 201,504 rps (`p99 0.51 ms`) | 122,128 rps (`p99 0.74 ms`) | 73,049 rps (`p99 1.29 ms`) |
 | Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.26 ms | 13.50 MiB | 142,904 rps (`p99 0.66 ms`) | 89,010 rps (`p99 0.92 ms`) | 53,179 rps (`p99 1.40 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.15 ms | 73.06 MiB | 121,123 rps (`p99 0.80 ms`) | 64,520 rps (`p99 1.49 ms`) | 37,150 rps (`p99 2.67 ms`) |
+| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.15 ms | 73.06 MiB | 121,123 rps (`p99 0.80 ms`) | 64,521 rps (`p99 1.49 ms`) | 37,150 rps (`p99 2.67 ms`) |
 | Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.90 ms | 24.20 MiB | 72,671 rps (`p99 2.03 ms`) | 38,253 rps (`p99 2.28 ms`) | 26,688 rps (`p99 3.12 ms`) |
 
 **6-Generation Progression (`c=64` medians, 1 pinned CPU core, `0` errors):**
@@ -111,7 +111,7 @@ Reproducible interleaved comparison on 1 pinned CPU core (`Intel Core i7-1195G7`
 | Gen v2.1 (Pure-Rul) | 7.70 MiB (`0 KiB` huge) | 183,197 rps (peak 281.4k) | 116,362 rps (peak 175.7k) | 73,051 rps (peak 100.9k) | 0.0165 (`122.6×` less) |
 | **Gen v3** | **6.55 MiB** (`0 KiB` huge) | **209,947 rps** (peak **304.8k**) | **138,677 rps** (peak **155.9k**) | **87,125 rps** (peak **94.6k**) | **0.0198** (`102.6×` less) |
 
-*(Reaches `104.2%–119.3%` of C++ `uWebSockets` and is ahead on `9/9` cells, beats Rust Axum by `+34.3%–63.8%` on all `9/9` cells, compiles in `37.39 ms` link+build / `40.10 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `79.65 ns/call`, and `0.0000` `clock_gettime` syscalls/req. The `GET /health` load repeats one request, which Gen v3 does not parse again: with `256` different requests it reaches `109.6%` / `102.2%` / `100.5%` of C++ at `c=1` / `c=16` / `c=64`. `70` of the `225` measurements were repeated because other programs were using the machine; a first run without such repeats reached `90.9%–129.4%` of C++ and was ahead on `5/9` cells. Enzy's peaks are from round 1, in which it runs first; without that round it is ahead of C++ on `9/9` cells. See [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 6-generation report, the caveats, and the `io_uring` vs `epoll` syscall breakdown.)*
+*(Reaches `104.2%–119.3%` of C++ `uWebSockets` and is ahead on `9/9` cells, beats Rust Axum by `+34.3%–63.8%` on all `9/9` cells, compiles in `37.39 ms` link+build / `40.10 ms` full, `0 KiB` `AnonHugePages` under `THP=always`, `enzy_auth::check_api_key` `79.65 ns/call`, and `0.0000` `clock_gettime` syscalls/req. The `GET /health` load repeats one request, which Gen v3 does not parse again: with `256` different requests it reaches `109.6%` / `102.2%` / `100.5%` of C++ at `c=1` / `c=16` / `c=64`, the last two practically a tie. `70` of the `225` measurements were repeated because other programs were using the machine; a first run without such repeats reached `90.9%–129.4%` of C++ and was ahead on `5/9` cells. Enzy's peaks are from round 1, in which it runs first; without that round it is ahead of C++ on `9/9` cells. See [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) for the complete 6-generation report, the caveats, and the `io_uring` vs `epoll` syscall breakdown.)*
 
 ## Status (v0.1.1) & Documentation
 

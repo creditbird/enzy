@@ -16,7 +16,7 @@ Across **48,533,007** validated HTTP requests (`5` targets × `5` rotated rounds
 
 - **Throughput (1 pinned CPU core, Gen v3 5-round medians)**:
   - **Enzy Gen v3** delivers **`201.7k` / `209.9k` RPS** on `GET /health` (peak `304.8k` RPS at `c=64`; C++ peak `223.0k`), **`128.8k` / `138.7k` RPS** on authenticated `GET /v1/orders/:id` (peak `155.9k`; C++ peak `128.9k`), and **`85.5k` / `87.1k` RPS** on authenticated schema-validated `POST /v1/orders` (peak `94.6k`; C++ peak `75.0k`) at `c=16` / `c=64`. Enzy's peaks are from round 1, in which it ran first (see [caveat 5](#engineering-observations--caveats)). Against the published Gen v2.1 run the three `c=64` medians change by `+14.6%` / `+19.2%` / `+19.3%`; the unchanged C++ binary moved by `-2.3%` / `-1.3%` / `-0.5%` between the same two runs.
-  - **Reaches `104.2%–119.3%` of C++ `uWebSockets` (`-O3 -flto`) and is ahead on `9/9` cells** (`c=1` / `c=16` / `c=64`: `111.1%` / `105.8%` / `104.2%` on `GET /health`, `112.8%` / `105.0%` / `113.6%` on `GET /v1/orders/:id`, `117.7%` / `114.3%` / `119.3%` on `POST /v1/orders`). A first run without such repeats reached `90.9%–129.4%` and was ahead on `5/9` cells (see [caveat 4](#engineering-observations--caveats)). The `GET /health` load repeats a single request, which Gen v3 recognizes and does not parse again; with `256` different requests it reaches `109.6%` / `102.2%` / `100.5%` of C++ (see [caveat 2](#engineering-observations--caveats)).
+  - **Reaches `104.2%–119.3%` of C++ `uWebSockets` (`-O3 -flto`) and is ahead on `9/9` cells** (`c=1` / `c=16` / `c=64`: `111.1%` / `105.8%` / `104.2%` on `GET /health`, `112.8%` / `105.0%` / `113.6%` on `GET /v1/orders/:id`, `117.7%` / `114.3%` / `119.3%` on `POST /v1/orders`). A first run without such repeats reached `90.9%–129.4%` and was ahead on `5/9` cells (see [caveat 4](#engineering-observations--caveats)). The `GET /health` load repeats a single request, which Gen v3 recognizes and does not parse again; with `256` different requests it reaches `109.6%` / `102.2%` / `100.5%` of C++, practically a tie at `c=16` and `c=64` (see [caveat 2](#engineering-observations--caveats)).
   - **Beats Rust Axum (`current_thread`) on all `9/9` cells** (`+34.3%` / `+45.2%` / `+46.9%` on `GET /health`, `+43.2%` / `+45.8%` / `+55.8%` on `GET /v1/orders/:id`, and `+48.1%` / `+61.9%` / `+63.8%` on `POST /v1/orders`).
   - **Beats Go `net/http` by `1.97×–3.63×`** across all `9/9` cells (`2.89×–3.63×` at `c=64`).
   - **Beats Hono on Bun by `1.56×–2.41×`** across all `9/9` cells (`1.73×–2.35×` at `c=64`).
@@ -82,7 +82,7 @@ Before finalizing Gen v2's `enzy_auth` pipeline, we benchmarked 1-way, 2-way, an
 | `4-way SHA-NI` | 156.68 (`3.22×` slower) | 39.26 | 38.89 | 38.61 | Spills `24 > 16` XMM regs on GCC (`n=8`: `53.24` vs `2-way` `44.17`, `+20.5%` slower) |
 | `8-way AVX2` | 289.83 (`5.95×` slower) | 72.62 (`1.56×` slower) | 36.79 | 36.58 | Max theoretical `+0.58%` end-to-end RPS because `enzy_auth` is `<1%` of DB request time |
 
-Because `enzy_auth` accounts for `<1%` of end-to-end DB request time (`92.55 ns/call` vs `~9–14 µs` per SQLite WAL request), multi-buffer batching yields at most `+0.58%` end-to-end RPS at `c=64` while hurting `c=1` latency by `1.75×–5.95×` and risking register spills. Retaining **`1-way SHA-NI` + `--target-cpu=native` + `wipe_sha`** delivers optimal latency and throughput across all concurrency levels (`c=1`, `c=16`, `c=64`).
+In Gen v2 `enzy_auth` accounted for `<1%` of end-to-end DB request time (`92.55 ns/call` vs `~9–15 µs` per SQLite WAL request), so multi-buffer batching could add at most `+0.58%` end-to-end RPS at `c=64` while hurting `c=1` latency by `1.75×–5.95×` and risking register spills. In Gen v3 the share is `0.7%–1.1%` at `c=64` (`79.65 ns/call` vs `~7–11 µs`). Retaining **`1-way SHA-NI` + `--target-cpu=native` + `wipe_sha`** delivers optimal latency and throughput across all concurrency levels (`c=1`, `c=16`, `c=64`).
 
 ---
 
@@ -268,6 +268,8 @@ The counts cover the whole process, start-up included. With `io_uring`, the `4` 
    | 16 | 256 different | 191,810.1 | 187,684.2 | 102.2% | 4,455 |
    | 64 | 1 repeated (official load) | 209,587.4 | 200,742.7 | 104.4% | 2,393 |
    | 64 | 256 different | 200,569.3 | 199,622.8 | 100.5% | 4,431 |
+
+   With different requests Enzy was ahead of C++ in `4/5` rounds at `c=1` but only in `3/5` at `c=16` and at `c=64`, so read those two as a tie.
 
 3. **At `c=1` Enzy waits actively for a short time**:
    - After at least `8` waits in a row that each ended within `40,000` TSC ticks (`10–20 µs` on 2–4 GHz CPUs), the `io_uring` backend polls for up to that long before it sleeps. This avoids the cost of sleeping and waking up when a single fast client sends one request after another, and it keeps CPU `0` busier: server CPU at `c=1` is `82.0%` on `GET /health` (C++ `35.2%`).
