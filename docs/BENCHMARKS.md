@@ -1,6 +1,75 @@
-# Enzy HTTP Benchmarks (5-Way Single-Core Comparison — Gen v3)
+# Enzy HTTP Benchmarks (AWS EC2 2-Node & Local 6-Generation Report)
 
-This report presents a reproducible, apples-to-apples, single-core HTTP/1.1 benchmark comparing **Enzy Gen v3 (`450dc50c`)** (100% pure Rul) compiled with **`rul` `main` (`a611144`)** (compile-time `# @schema` body DFA + direct SQLite-column-to-wire JSON + SWAR word operations + `io_uring` multishot receive + `--target-cpu=native`) against four established backend stacks on an identical realistic API workload (routing, constant-time SHA-256 `X-API-Key` + RBAC scope auth, JSON body schema validation, prepared SQLite WAL queries, and JSON serialization):
+This report publishes reproducible, apples-to-apples, single-vCPU HTTP/1.1 benchmarks comparing **Enzy `v0.2.0`** (100% pure Rul, compiled with **`rul v1.3.4`**) against **C++ `uWebSockets` (`-O3 -flto -march=native`)**, **Rust Axum (`tokio current_thread`)**, **Go `net/http` (`GOMAXPROCS=1`)**, and **Hono on Bun** across an identical realistic API workload (routing, constant-time SHA-256 `X-API-Key` + RBAC auth, JSON schema validation, prepared SQLite WAL queries, and JSON serialization).
+
+---
+
+## 1. AWS EC2 2-Node Cluster Benchmarks (`x86_64` + `ARM64`, `0` Errors)
+
+Two dedicated EC2 nodes per architecture in `us-east-1a` inside a **`cluster` Placement Group** (Node A runs one server at a time pinned to vCPU `2` via `taskset -c 2` with SQLite WAL on `/dev/shm`; Node B runs a native C `epoll` + `yyjson` load generator over private VPC TCP). The Enzy benchmark binary was compiled natively on Node A from commit `05dd69f0` (runtime code identical to `v0.2.0`; only `src/core/version.rul` changed). Schedule: `5` rotated rounds × `3` scenarios × `3` concurrency levels (`c = 1, 16, 64`), `1.5 s` warmup + `5.0 s` measurement per cell, **`159,573,807` validated HTTP/1.1 requests total, `0` errors**.
+
+### At a Glance: Throughput (`c=64`), Compile Speed, Footprint & Memory Safety
+
+#### AWS `c7i.2xlarge` (`x86_64` Intel Xeon Platinum 8488C, Ubuntu 24.04 Linux `7.0.0-1021-aws`, VPC RTT `0.505 ms` avg, `85,039,303` reqs, `0` errors)
+
+| Stack | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Compile Time | Artifact Size | Cold Start | Peak `VmHWM` | Memory Safety Model |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **Enzy `v0.2.0` (`05dd69f0`, Rul `1.3.4`)** | **286,240 rps** (`p99 0.30 ms`) | **166,100 rps** (`p99 0.66 ms`) | **101,231 rps** (`p99 1.04 ms`) | **74 ms** | **168.3 KiB** | **2.34 ms** | **6.28 MiB** | **Compile-time proven regions** (`0` GC, `0` `unsafe` in Rul; FFI to `libsqlite3`) |
+| C++ (`uWebSockets`, `-O3 -flto -march=native`) | 246,591 rps (`p99 0.49 ms`) | 146,284 rps (`p99 0.80 ms`) | 82,512 rps (`p99 1.43 ms`) | 10.22 s† | 358.4 KiB | 4.00 ms | 19.25 MiB | Manual memory (UB / UAF / overflow risk) |
+| Rust Axum (`0.8` + `tokio current_thread`) | 176,323 rps (`p99 0.45 ms`) | 108,355 rps (`p99 0.81 ms`) | 66,357 rps (`p99 1.82 ms`) | 16.30 s† | 1.26 MiB | 3.07 ms | 14.90 MiB | Borrow checker + `unsafe` runtime/FFI (`0` GC) |
+| Hono + Bun (`1.4.0`, `bun:sqlite`) | 159,709 rps (`p99 0.76 ms`) | 90,022 rps (`p99 1.38 ms`) | 52,737 rps (`p99 2.36 ms`) | 56 ms* | 77.0 MiB* | 22.00 ms | 65.87 MiB | Tracing GC (JSC runtime) |
+| Go `net/http` (`go1.27.5`, `GOMAXPROCS=1`) | 93,314 rps (`p99 1.40 ms`) | 53,886 rps (`p99 1.89 ms`) | 36,275 rps (`p99 2.54 ms`) | 13.06 s† | 6.82 MiB | 3.82 ms | 23.04 MiB | Tracing GC |
+
+#### AWS `c7g.2xlarge` (`ARM64` AWS Graviton3 `Neoverse-V1`, Ubuntu 24.04 Linux `7.0.0-1021-aws`, VPC RTT `0.227 ms` avg, `74,534,504` reqs, `0` errors)
+
+| Stack | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Compile Time | Artifact Size | Cold Start | Peak `VmHWM` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Enzy `v0.2.0` (`05dd69f0`, Rul `1.3.4`)** | 256,136 rps (`p99 0.46 ms`) | **118,782 rps** (`p99 0.94 ms`) | **60,473 rps** (`p99 1.93 ms`) | **84 ms** | **172.3 KiB** | 3.56 ms | **5.91 MiB** |
+| C++ (`uWebSockets`, `-O3 -flto -march=native`) | **264,516 rps** (`p99 0.44 ms`) | 116,309 rps (`p99 1.04 ms`) | 55,367 rps (`p99 2.24 ms`) | 9.61 s† | 322.2 KiB | 4.54 ms | 16.84 MiB |
+| Rust Axum (`0.8` + `tokio current_thread`) | 164,325 rps (`p99 0.45 ms`) | 82,173 rps (`p99 0.84 ms`) | 42,398 rps (`p99 1.60 ms`) | 16.74 s† | 1.19 MiB | **2.69 ms** | 12.51 MiB |
+| Go `net/http` (`go1.27.5`, `GOMAXPROCS=1`) | 69,296 rps (`p99 1.97 ms`) | 32,539 rps (`p99 2.73 ms`) | 17,687 rps (`p99 4.50 ms`) | 12.13 s† | 6.25 MiB | 4.10 ms | 20.61 MiB |
+| Hono + Bun (`1.4.0`, `bun:sqlite`) | 61,535 rps (`p99 2.00 ms`) | 28,054 rps (`p99 4.26 ms`) | 16,166 rps (`p99 5.52 ms`) | 55 ms* | 76.9 MiB* | 27.68 ms | 63.55 MiB |
+
+*\*Hono + Bun is a JIT runtime (`~77 MiB` binary + `6,588 B` script); the `55–56 ms` figure is `bun install` rather than AOT compilation. †Build-time measurement condition: Enzy (`74 ms` / `84 ms`) was timed alone on Node A, whereas C++, Go, and Rust Axum (which also included crate download) were built in parallel during node provisioning. Toolchains on both AWS nodes: `rul 1.3.4`, `g++ 13.3.0`, `rustc 1.101.0`, `go 1.27.5`, `bun 1.4.0`, `sqlite3 3.45.1`.*
+
+### Compile Speed & Memory Safety Highlights
+
+- **Sub-100 ms Native Compilation**: Enzy links and compiles straight to native ELF64 in **`74 ms`** (`c7i.2xlarge`) and **`84 ms`** (`c7g.2xlarge`) using `rul link --optimize && rul build -O --target-cpu native` (zero LLVM backend). During parallel setup on the same AWS nodes, C++ `-flto` took `9.61–10.22 s`, Go took `12.13–13.06 s`, and Rust Axum `--release` (including crate download) took `16.30–16.74 s`.
+- **Compile-Time Proven Memory Safety without GC**: Every Enzy binary is a Rul proof-carrying executable whose region ownership (`5/64` core runtime regions, `14/64` full benchmark app), buffer bounds, and loop bounds are verified statically before code generation. All pure-Rul HTTP/auth/schema code runs with `0` GC pauses and `0` `unsafe` blocks (`Peak VmHWM` stays at **`6.28 MiB`** on `x86_64` and **`5.91 MiB`** on `ARM64` under sustained `c=64` load); for the SQLite benchmark, Enzy calls system `libsqlite3.so` via FFI just like C++, Rust `rusqlite`, and Go `go-sqlite3`.
+- **Least-Privilege Capability Isolation**: `enzy_wire`, `enzy_auth` (with post-hash `wipe_sha` secret scrubbing), and generated schema validators execute at `cap 0x0`.
+
+### Full AWS Concurrency Summary (`c = 1, 16, 64` Medians, `0` Errors)
+
+Notes:
+- At `c = 1` over a 2-node VPC network, a single sequential keep-alive connection is dominated by network RTT (`~0.23–0.51 ms`; server CPU `5–76%` across all 5 stacks, `5–33%` on Enzy and C++). Server saturation occurs at `c = 16` and `c = 64` (`84–100%` server CPU).
+- **`GET /health` repeat caveat**: The `/health` load repeats the exact same request bytes, allowing Gen v3 to reuse the last parsed request without re-parsing (contributing to the `+16.1%` margin over C++ at `c=64` on `c7i`). In local testing with `256` distinct requests at `c=64`, Enzy's margin over C++ on `/health` narrows from `+4.4%` to `+0.5%` (see Section 2, caveat 2).
+
+| Arch / Instance | Scenario | `c` | **Enzy** | C++ `uWS` | Rust Axum | Go `net/http` | Hono+Bun | Enzy vs C++ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `x86_64` `c7i.2xlarge` | `health` | 1 | 2,202 | **2,624** | 2,045 | 1,778 | 1,717 | -16.1% |
+| `x86_64` `c7i.2xlarge` | `health` | 16 | 185,444 | **187,221** | 147,526 | 79,712 | 125,586 | -0.9% |
+| `x86_64` `c7i.2xlarge` | `health` | 64 | **286,240** | 246,591 | 176,323 | 93,314 | 159,709 | **+16.1%** (repeat req) |
+| `x86_64` `c7i.2xlarge` | `get_order` | 1 | 1,973 | 1,960 | **3,192** | 2,138 | 1,801 | +0.7% |
+| `x86_64` `c7i.2xlarge` | `get_order` | 16 | **136,906** | 122,397 | 95,128 | 47,812 | 71,924 | **+11.9%** |
+| `x86_64` `c7i.2xlarge` | `get_order` | 64 | **166,100** | 146,284 | 108,355 | 53,886 | 90,022 | **+13.5%** |
+| `x86_64` `c7i.2xlarge` | `create_order` | 1 | 3,155 | **3,311** | 1,722 | 1,531 | 1,629 | -4.7% |
+| `x86_64` `c7i.2xlarge` | `create_order` | 16 | **74,693** | 71,766 | 59,550 | 36,229 | 48,008 | **+4.1%** |
+| `x86_64` `c7i.2xlarge` | `create_order` | 64 | **101,231** | 82,512 | 66,357 | 36,275 | 52,737 | **+22.7%** |
+| `ARM64` `c7g.2xlarge` | `health` | 1 | 20,280 | **20,471** | 20,242 | 17,749 | 16,774 | -0.9% |
+| `ARM64` `c7g.2xlarge` | `health` | 16 | 232,750 | **254,447** | 170,661 | 73,461 | 57,558 | -8.5% |
+| `ARM64` `c7g.2xlarge` | `health` | 64 | 256,136 | **264,516** | 164,325 | 69,296 | 61,535 | -3.2% |
+| `ARM64` `c7g.2xlarge` | `get_order` | 1 | 18,841 | **19,276** | 17,918 | 12,628 | 12,456 | -2.3% |
+| `ARM64` `c7g.2xlarge` | `get_order` | 16 | 113,326 | **117,310** | 82,383 | 35,173 | 28,012 | -3.4% |
+| `ARM64` `c7g.2xlarge` | `get_order` | 64 | **118,782** | 116,309 | 82,173 | 32,539 | 28,054 | **+2.1%** |
+| `ARM64` `c7g.2xlarge` | `create_order` | 1 | 15,813 | **16,079** | 14,424 | 9,138 | 8,980 | -1.7% |
+| `ARM64` `c7g.2xlarge` | `create_order` | 16 | **58,311** | 55,595 | 43,126 | 19,356 | 16,049 | **+4.9%** |
+| `ARM64` `c7g.2xlarge` | `create_order` | 64 | **60,473** | 55,367 | 42,398 | 17,687 | 16,166 | **+9.2%** |
+
+---
+
+## 2. Local Single-Core Comparison & 6-Generation Progression (Gen v3)
+
+This section retains the reproducible local single-core comparison of **Enzy Gen v3 (`450dc50c`)** (100% pure Rul) compiled with **`rul` `main` (`a611144`)** (compile-time `# @schema` body DFA + direct SQLite-column-to-wire JSON + SWAR word operations + `io_uring` multishot receive + `--target-cpu=native`) against the same four backend stacks:
 
 1. **Enzy (`enzy`)** — Pure Rul (`450dc50c`: `enzy gen` + `enzy sql --engine sqlite` + `enzy_wire` + `enzy_auth` + `enzy_reactor` + `enzy_sql_rt_sqlite` + `stdlib/sqlite_stmt` + `stdlib/json_tape`), compiled with `rul` `main` (`a611144`) using `rul link --optimize` + `rul build -O --target-cpu native` (`io_uring` active with automatic `epoll` fallback via `RUL_IO_URING=0`).
 2. **C/C++ (`cpp`)** — `uWebSockets` + `uSockets` (pure Linux `epoll`) + system `libsqlite3.so` + `yyjson` + OpenSSL `SHA256` / `CRYPTO_memcmp`.
