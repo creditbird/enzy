@@ -2,6 +2,19 @@
 
 All notable changes to **Enzy** will be documented in this file.
 
+## [0.2.0] — 2027-01-01
+
+### Added
+- **2-Node AWS EC2 Benchmarks (`x86_64` + `ARM64`)**: Published reproducible isolated 2-node cluster benchmarks (`159.6M` validated requests, `0` errors) on AWS `c7i.2xlarge` (Intel Xeon 8488C) and `c7g.2xlarge` (AWS Graviton3 `Neoverse-V1`), alongside compile speed and memory-safety comparisons in `README.md`, `README.vi.md`, and `docs/BENCHMARKS.md`.
+- **Linux `io_uring` Multishot Receive & Adaptive Batching**: Cut `GET /health` syscalls/req by `102.6×` (`0.0198` vs `2.0311` on `epoll`), with automatic `epoll` fallback (`RUL_IO_URING=0`).
+- **Compile-Time Schema DFAs & Direct SQLite-to-Wire JSON**: `enzy gen` emits in-place `# @schema` JSON body validators with `stdlib/json_tape` fallback, and `enzy sql` emits `db::<Query>_json` / `db::<Query>_i64` with `SQLITE_STATIC` zero-copy parameter binding.
+- **Opt-In `--target-cpu=native` & Hardware `SHA-NI` + `wipe_sha`**: Static hardware SHA-256 acceleration (`79.65 ns/call`) with post-hash secret scrubbing in `enzy_auth`.
+
+### Changed
+- **Tiered Static Slab (`enzy.buf`)**: Reduced peak `VmHWM` under `c=64` load by `-93.9%` (`108.0 MiB` → `6.28 MiB` on AWS `x86_64` / `5.91 MiB` on AWS `ARM64`, `0 KiB` `AnonHugePages`).
+- **Reactor & Wire Hot Paths**: Amortized clock via Linux vDSO (`0.000` `clock_gettime`/req), `O(1)` 128-bit slot bitmap + intrusive FIFO, word-wide HTTP parsing, and pre-built response headers while preserving the strict `5/64` core region budget (`cap 0x0` on `enzy_wire` and `enzy_auth`).
+- **Toolchain Bump**: Pinned Rul toolchain and stdlib to **`rul v1.3.4`**.
+
 ## [0.1.1] — 2026-12-27
 
 ### Added

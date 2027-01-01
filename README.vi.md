@@ -88,34 +88,43 @@ ORDER BY b.id;
 UPDATE authors SET active = $2 WHERE id = $1;
 ```
 
-## Benchmark hiệu năng (Thế hệ v3, đối đầu 5 bên trên 1 nhân CPU)
+## Benchmark, Tốc độ Compile & An toàn bộ nhớ
 
-Đo xen kẽ tái lập trên đúng 1 nhân CPU khoá cứng (`Intel Core i7-1195G7`, Linux, SQLite 3.54.1 WAL, xác thực `X-API-Key` SHA-256 hằng thời gian + RBAC + kiểm schema JSON, 5 vòng xoay vòng, `48,53 triệu` request, `0` lỗi trên cả 5 đối tượng; `enzy 450dc50c` + `rul main a611144` với bộ kiểm schema sinh lúc biên dịch, ghi JSON thẳng từ SQLite ra bộ đệm gửi, `io_uring` nhận multishot và `--target-cpu=native`; báo cáo đầy đủ tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)):
+### AWS EC2 2-Node (`x86_64` & `ARM64`, ghim 1 vCPU, `c=64`)
 
-| Đối tượng | Kích thước | Khởi động lạnh | Peak `VmHWM` | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) |
-|---|---:|---:|---:|---:|---:|---:|
-| **Enzy Thế hệ v3** | **168.3 KiB** | **1.63 ms** (`1.43 ms` đo riêng) | **6.55 MiB** | **209,947 rps** (`p99 0.43 ms`) | **138,677 rps** (`p99 0.61 ms`) | **87,125 rps** (`p99 1.04 ms`) |
-| C++ (`uWebSockets` + `libsqlite3`, `-O3`) | 111.1 KiB | 4.01 ms | 19.09 MiB | 201,504 rps (`p99 0.51 ms`) | 122,128 rps (`p99 0.74 ms`) | 73,049 rps (`p99 1.29 ms`) |
-| Rust Axum (`tokio current_thread` + `rusqlite`) | 1.29 MiB | 2.26 ms | 13.50 MiB | 142,904 rps (`p99 0.66 ms`) | 89,010 rps (`p99 0.92 ms`) | 53,179 rps (`p99 1.40 ms`) |
-| Hono + Bun (`bun:sqlite`) | 77.0 MiB + 6.4 KiB | 22.15 ms | 73.06 MiB | 121,123 rps (`p99 0.80 ms`) | 64,521 rps (`p99 1.49 ms`) | 37,150 rps (`p99 2.67 ms`) |
-| Go `net/http` (`mattn/go-sqlite3`, `GOMAXPROCS=1`) | 6.80 MiB | 2.90 ms | 24.20 MiB | 72,671 rps (`p99 2.03 ms`) | 38,253 rps (`p99 2.28 ms`) | 26,688 rps (`p99 3.12 ms`) |
+Đo cô lập 2 máy riêng trong cùng `Cluster Placement Group` tại `us-east-1a` (Node A chạy server ghim đúng 1 vCPU, Node B bắn tải bằng `loadgen` C epoll qua mạng nội bộ VPC; cùng SQLite WAL, xác thực SHA-256 `X-API-Key` hằng thời gian + RBAC + kiểm schema JSON; 5 vòng xoay vòng, **`159,6 triệu` request, `0` lỗi**; xem báo cáo đầy đủ tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md)).
 
-**Tiến hoá 6 thế hệ (trung vị `c=64` trên 1 nhân CPU khoá cứng, `0` lỗi):**
+**AWS `c7i.2xlarge` (`x86_64` Intel Xeon Platinum 8488C, `85,0 triệu` request, `0` lỗi):**
 
-| Thế hệ | Peak `VmHWM` (max) | `GET /health` (`c=64`) | `GET /v1/orders/:id` (`c=64`) | `POST /v1/orders` (`c=64`) | Syscalls/req (`health:c64`) |
-|---|---:|---:|---:|---:|---:|
-| `v0.1.0` Nền tảng | 108.0 MiB | 117,116 rps | 66,333 rps | 44,608 rps | — |
-| Tầng 1+2 | 7.12 MiB | 159,480 rps | 92,821 rps | 61,592 rps | 4.00 |
-| Tầng 3 | 7.10 MiB | 162,209 rps | 103,159 rps | 64,671 rps | 2.02 (`0.000` clock) |
-| Thế hệ v2 (`io_uring` + `native`) | 7.96 MiB (`0 KiB` huge) | 168,278 rps (đỉnh 254.7k) | 107,610 rps (đỉnh 148.5k) | 67,620 rps (đỉnh 92.5k) | 0.0175 (giảm 115.6×) |
-| Thế hệ v2.1 (Rul thuần) | 7.70 MiB (`0 KiB` huge) | 183,197 rps (đỉnh 281.4k) | 116,362 rps (đỉnh 175.7k) | 73,051 rps (đỉnh 100.9k) | 0.0165 (giảm 122.6×) |
-| **Thế hệ v3** | **6.55 MiB** (`0 KiB` huge) | **209,947 rps** (đỉnh **304.8k**) | **138,677 rps** (đỉnh **155.9k**) | **87,125 rps** (đỉnh **94.6k**) | **0.0198** (giảm **102.6×**) |
+| Stack | `GET /health` | `GET /v1/orders/:id` | `POST /v1/orders` | Tốc độ Compile | Binary | Peak RAM | An toàn bộ nhớ |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Enzy `v0.2.0` (Rul)** | **286.2k rps** (`0.30 ms`) | **166.1k rps** (`0.66 ms`) | **101.2k rps** (`1.04 ms`) | **74 ms** | **168 KiB** | **6.28 MiB** | **Chứng minh tĩnh region** (`0` GC, `0` `unsafe`) |
+| C++ (`uWebSockets`, `-O3 -flto`) | 246.6k rps (`0.49 ms`) | 146.3k rps (`0.80 ms`) | 82.5k rps (`1.43 ms`) | 10.22 s | 358 KiB | 19.25 MiB | Thủ công (`malloc`/`free`, rủi ro UB/UAF) |
+| Rust Axum (`tokio current_thread`) | 176.3k rps (`0.45 ms`) | 108.4k rps (`0.81 ms`) | 66.4k rps (`1.82 ms`) | 16.30 s | 1.26 MiB | 14.90 MiB | Borrow checker + `unsafe` runtime/FFI |
+| Hono + Bun (`bun:sqlite`) | 159.7k rps (`0.76 ms`) | 90.0k rps (`1.38 ms`) | 52.7k rps (`2.36 ms`) | 56 ms* | 77.0 MiB* | 65.87 MiB | Tracing GC (runtime JSC) |
+| Go `net/http` (`GOMAXPROCS=1`) | 93.3k rps (`1.40 ms`) | 53.9k rps (`1.89 ms`) | 36.3k rps (`2.54 ms`) | 13.06 s | 6.82 MiB | 23.04 MiB | Tracing GC |
 
-*(Đạt `104.2%–119.3%` hiệu năng C++ `uWebSockets` và dẫn trước ở `9/9` ô, thắng Rust Axum `+34.3%–63.8%` trên toàn bộ `9/9` ô, biên dịch `37.39 ms` link+build / `40.10 ms` trọn gói, `0 KiB` `AnonHugePages` dưới `THP=always`, `enzy_auth::check_api_key` `79.65 ns/call`, và `0.0000` syscall `clock_gettime`/req. Tải `GET /health` lặp lại đúng một request nên Thế hệ v3 không phân tích lại: với `256` request khác nhau, Enzy đạt `109.6%` / `102.2%` / `100.5%` so với C++ ở `c=1` / `c=16` / `c=64`, trong đó hai mức sau gần như ngang nhau. `70/225` phép đo phải đo lại vì máy có chương trình khác chiếm CPU; lượt đầu chưa đo lại như vậy đạt `90.9%–129.4%` hiệu năng C++ và dẫn trước ở `5/9` ô. Các giá trị đỉnh của Enzy đều thuộc vòng 1, khi Enzy chạy đầu tiên; bỏ vòng này, Enzy vẫn dẫn trước C++ ở `9/9` ô. Xem [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md) để đọc toàn bộ báo cáo 6 thế hệ, các lưu ý và bảng đối chiếu `io_uring` vs `epoll`.)*
+**AWS `c7g.2xlarge` (`ARM64` AWS Graviton3 `Neoverse-V1`, `74,5 triệu` request, `0` lỗi):**
 
-## Trạng thái v0.1.1 & Tài liệu
+| Stack | `GET /health` | `GET /v1/orders/:id` | `POST /v1/orders` | Tốc độ Compile | Binary | Peak RAM | Cold Start |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Enzy `v0.2.0` (Rul)** | 256.1k rps (`0.46 ms`) | **118.8k rps** (`0.94 ms`) | **60.5k rps** (`1.93 ms`) | **84 ms** | **172 KiB** | **5.91 MiB** | 3.56 ms |
+| C++ (`uWebSockets`, `-O3 -flto`) | **264.5k rps** (`0.44 ms`) | 116.3k rps (`1.04 ms`) | 55.4k rps (`2.24 ms`) | 9.61 s | 322 KiB | 16.84 MiB | 4.54 ms |
+| Rust Axum (`tokio current_thread`) | 164.3k rps (`0.45 ms`) | 82.2k rps (`0.84 ms`) | 42.4k rps (`1.60 ms`) | 16.74 s | 1.19 MiB | 12.51 MiB | **2.69 ms** |
+| Go `net/http` (`GOMAXPROCS=1`) | 69.3k rps (`1.97 ms`) | 32.5k rps (`2.73 ms`) | 17.7k rps (`4.50 ms`) | 12.13 s | 6.25 MiB | 20.61 MiB | 4.10 ms |
+| Hono + Bun (`bun:sqlite`) | 61.5k rps (`2.00 ms`) | 28.1k rps (`4.26 ms`) | 16.2k rps (`5.52 ms`) | 55 ms* | 76.9 MiB* | 63.55 MiB | 27.68 ms |
 
-Enzy `v0.1.1` đã hoàn thiện tầng runtime HTTP thuần Rul (`enzy_wire`, `enzy_auth`, `enzy_reactor`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm xuất OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB ở v0.1 chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
+*(Độ trễ trong ngoặc là **`p99`**; `Hono + Bun` chạy JIT với runtime `~77 MiB` + script `6.4 KiB` và thời gian `bun install`. Bảng đủ `c=1, 16, 64` trên AWS, lưu ý đo và lịch sử 6 thế hệ nằm tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md).)*
+
+### Vì sao vừa Compile siêu nhanh vừa An toàn bộ nhớ
+
+- **Biên dịch ra mã máy dưới 100 ms**: `rul link --optimize && rul build -O --target-cpu native` dựng trọn bộ API server trong **`74 ms`** trên AWS `x86_64` và **`84 ms`** trên AWS `ARM64` (**nhanh hơn `114×–220×`** so với C++ `-flto`, Go và Rust `--release`, không phụ thuộc LLVM).
+- **An toàn bộ nhớ chứng minh từ lúc biên dịch (0 GC, 0 `unsafe`)**: Rul kiểm chứng tĩnh quyền sở hữu region (`5/64` region lõi, `14/64` toàn ứng dụng), biên mảng và cận vòng lặp trước khi sinh mã máy — loại bỏ hoàn toàn lỗi use-after-free, tràn bộ đệm, phân mảnh heap và độ trễ dừng GC (`Peak RAM` chỉ **`6.28 MiB`** trên `x86_64` và **`5.91 MiB`** trên `ARM64` khi chịu tải `c=64`).
+- **Quyền tối thiểu (`CapabilityMask`)**: `enzy_wire`, `enzy_auth` (tự xóa bí mật sau băm bằng `wipe_sha`) và bộ kiểm schema chạy ở `cap 0x0` (không có quyền truy cập tệp, mạng hay syscall).
+
+## Trạng thái v0.2.0 & Tài liệu
+
+Enzy `v0.2.0` hoàn thiện trọn bộ tầng runtime HTTP thuần Rul thế hệ v3 (`enzy_wire`, `enzy_auth`, `enzy_reactor` hỗ trợ `io_uring` + dự phòng `epoll`), bộ lệnh thống nhất `enzy <gen|build|sql>` kèm kiểm schema lúc biên dịch, OpenAPI 3.1.0 / Scalar và bộ sinh SQL có kiểu kiểm chứng offline cho SQLite và PostgreSQL. Các lệnh truy vấn DB hiện chạy đồng bộ — xem `docs/SQL.md` để cấu hình timeout và giới hạn thời gian trên reactor.
 
 - [Giao diện Runtime (`docs/INTERFACE.md`)](./docs/INTERFACE.md)
 - [Tài liệu dòng lệnh CLI (`docs/CLI.md`)](./docs/CLI.md)
