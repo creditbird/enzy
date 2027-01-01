@@ -7,7 +7,7 @@ Compile-time wired web framework and offline typed SQL engine for [Rul](https://
 **English** · [Tiếng Việt](./README.vi.md)
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](./LICENSE-APACHE)
-[![Rul: v1.3.3+](https://img.shields.io/badge/Rul-v1.3.3%2B-success.svg)](https://github.com/rul-lang/rul)
+[![Rul: v1.3.4+](https://img.shields.io/badge/Rul-v1.3.4%2B-success.svg)](https://github.com/rul-lang/rul)
 
 </div>
 
@@ -15,7 +15,7 @@ Compile-time wired web framework and offline typed SQL engine for [Rul](https://
 
 ## Quick Start
 
-Requires [`rul` v1.3.3+](https://github.com/rul-lang/rul) on `PATH`:
+Requires [`rul` v1.3.4+](https://github.com/rul-lang/rul) on `PATH`:
 
 ```bash
 git clone https://github.com/creditbird/enzy.git

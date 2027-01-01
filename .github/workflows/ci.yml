@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      RUL_VERSION: v1.3.3
+      RUL_VERSION: v1.3.4
     steps:
       - name: Checkout
         uses: actions/checkout@v4
