@@ -98,28 +98,28 @@ UPDATE authors SET active = $2 WHERE id = $1;
 
 | Stack | `GET /health` | `GET /v1/orders/:id` | `POST /v1/orders` | Tốc độ Compile | Binary | Peak RAM | An toàn bộ nhớ |
 |---|---:|---:|---:|---:|---:|---:|---|
-| **Enzy `v0.2.0` (Rul)** | **286.2k rps** (`0.30 ms`) | **166.1k rps** (`0.66 ms`) | **101.2k rps** (`1.04 ms`) | **74 ms** | **168 KiB** | **6.28 MiB** | **Chứng minh tĩnh region** (`0` GC, `0` `unsafe`) |
-| C++ (`uWebSockets`, `-O3 -flto`) | 246.6k rps (`0.49 ms`) | 146.3k rps (`0.80 ms`) | 82.5k rps (`1.43 ms`) | 10.22 s | 358 KiB | 19.25 MiB | Thủ công (`malloc`/`free`, rủi ro UB/UAF) |
-| Rust Axum (`tokio current_thread`) | 176.3k rps (`0.45 ms`) | 108.4k rps (`0.81 ms`) | 66.4k rps (`1.82 ms`) | 16.30 s | 1.26 MiB | 14.90 MiB | Borrow checker + `unsafe` runtime/FFI |
+| **Enzy `v0.2.0` (Rul)** | **286.2k rps** (`0.30 ms`) | **166.1k rps** (`0.66 ms`) | **101.2k rps** (`1.04 ms`) | **74 ms** | **168 KiB** | **6.28 MiB** | **Chứng minh tĩnh region** (`0` GC, `0` `unsafe` trong Rul; FFI sang `libsqlite3`) |
+| C++ (`uWebSockets`, `-O3 -flto`) | 246.6k rps (`0.49 ms`) | 146.3k rps (`0.80 ms`) | 82.5k rps (`1.43 ms`) | 10.22 s† | 358 KiB | 19.25 MiB | Thủ công (`malloc`/`free`, rủi ro UB/UAF) |
+| Rust Axum (`tokio current_thread`) | 176.3k rps (`0.45 ms`) | 108.4k rps (`0.81 ms`) | 66.4k rps (`1.82 ms`) | 16.30 s† | 1.26 MiB | 14.90 MiB | Borrow checker + `unsafe` runtime/FFI |
 | Hono + Bun (`bun:sqlite`) | 159.7k rps (`0.76 ms`) | 90.0k rps (`1.38 ms`) | 52.7k rps (`2.36 ms`) | 56 ms* | 77.0 MiB* | 65.87 MiB | Tracing GC (runtime JSC) |
-| Go `net/http` (`GOMAXPROCS=1`) | 93.3k rps (`1.40 ms`) | 53.9k rps (`1.89 ms`) | 36.3k rps (`2.54 ms`) | 13.06 s | 6.82 MiB | 23.04 MiB | Tracing GC |
+| Go `net/http` (`GOMAXPROCS=1`) | 93.3k rps (`1.40 ms`) | 53.9k rps (`1.89 ms`) | 36.3k rps (`2.54 ms`) | 13.06 s† | 6.82 MiB | 23.04 MiB | Tracing GC |
 
 **AWS `c7g.2xlarge` (`ARM64` AWS Graviton3 `Neoverse-V1`, `74,5 triệu` request, `0` lỗi):**
 
 | Stack | `GET /health` | `GET /v1/orders/:id` | `POST /v1/orders` | Tốc độ Compile | Binary | Peak RAM | Cold Start |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **Enzy `v0.2.0` (Rul)** | 256.1k rps (`0.46 ms`) | **118.8k rps** (`0.94 ms`) | **60.5k rps** (`1.93 ms`) | **84 ms** | **172 KiB** | **5.91 MiB** | 3.56 ms |
-| C++ (`uWebSockets`, `-O3 -flto`) | **264.5k rps** (`0.44 ms`) | 116.3k rps (`1.04 ms`) | 55.4k rps (`2.24 ms`) | 9.61 s | 322 KiB | 16.84 MiB | 4.54 ms |
-| Rust Axum (`tokio current_thread`) | 164.3k rps (`0.45 ms`) | 82.2k rps (`0.84 ms`) | 42.4k rps (`1.60 ms`) | 16.74 s | 1.19 MiB | 12.51 MiB | **2.69 ms** |
-| Go `net/http` (`GOMAXPROCS=1`) | 69.3k rps (`1.97 ms`) | 32.5k rps (`2.73 ms`) | 17.7k rps (`4.50 ms`) | 12.13 s | 6.25 MiB | 20.61 MiB | 4.10 ms |
+| C++ (`uWebSockets`, `-O3 -flto`) | **264.5k rps** (`0.44 ms`) | 116.3k rps (`1.04 ms`) | 55.4k rps (`2.24 ms`) | 9.61 s† | 322 KiB | 16.84 MiB | 4.54 ms |
+| Rust Axum (`tokio current_thread`) | 164.3k rps (`0.45 ms`) | 82.2k rps (`0.84 ms`) | 42.4k rps (`1.60 ms`) | 16.74 s† | 1.19 MiB | 12.51 MiB | **2.69 ms** |
+| Go `net/http` (`GOMAXPROCS=1`) | 69.3k rps (`1.97 ms`) | 32.5k rps (`2.73 ms`) | 17.7k rps (`4.50 ms`) | 12.13 s† | 6.25 MiB | 20.61 MiB | 4.10 ms |
 | Hono + Bun (`bun:sqlite`) | 61.5k rps (`2.00 ms`) | 28.1k rps (`4.26 ms`) | 16.2k rps (`5.52 ms`) | 55 ms* | 76.9 MiB* | 63.55 MiB | 27.68 ms |
 
-*(Độ trễ trong ngoặc là **`p99`**; `Hono + Bun` chạy JIT với runtime `~77 MiB` + script `6.4 KiB` và thời gian `bun install`. Bảng đủ `c=1, 16, 64` trên AWS, lưu ý đo và lịch sử 6 thế hệ nằm tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md).)*
+*(Độ trễ trong ngoặc là **`p99`**; đo trên commit `05dd69f0` có mã runtime giống hệt `v0.2.0`. \*`Hono + Bun` chạy JIT với runtime `~77 MiB` + script `6.4 KiB` và thời gian `bun install`. †Trên Node A AWS, Enzy được đo thời gian build riêng lẻ trong khi C++, Go và Rust Axum (gồm cả tải crate) build song song. Bảng đủ `c=1, 16, 64` trên AWS, lưu ý `/health` lặp request và lịch sử 6 thế hệ nằm tại [`docs/BENCHMARKS.md`](./docs/BENCHMARKS.md).)*
 
 ### Vì sao vừa Compile siêu nhanh vừa An toàn bộ nhớ
 
-- **Biên dịch ra mã máy dưới 100 ms**: `rul link --optimize && rul build -O --target-cpu native` dựng trọn bộ API server trong **`74 ms`** trên AWS `x86_64` và **`84 ms`** trên AWS `ARM64` (**nhanh hơn `114×–220×`** so với C++ `-flto`, Go và Rust `--release`, không phụ thuộc LLVM).
-- **An toàn bộ nhớ chứng minh từ lúc biên dịch (0 GC, 0 `unsafe`)**: Rul kiểm chứng tĩnh quyền sở hữu region (`5/64` region lõi, `14/64` toàn ứng dụng), biên mảng và cận vòng lặp trước khi sinh mã máy — loại bỏ hoàn toàn lỗi use-after-free, tràn bộ đệm, phân mảnh heap và độ trễ dừng GC (`Peak RAM` chỉ **`6.28 MiB`** trên `x86_64` và **`5.91 MiB`** trên `ARM64` khi chịu tải `c=64`).
+- **Biên dịch ra mã máy dưới 100 ms**: `rul link --optimize && rul build -O --target-cpu native` dựng trọn bộ API server trong **`74 ms`** trên AWS `x86_64` và **`84 ms`** trên AWS `ARM64` (không phụ thuộc LLVM; trên cùng máy lúc dựng môi trường song song, C++ `-flto` mất `9.6–10.2 s`, Go `12.1–13.1 s`, Rust Axum `--release` kèm tải crate `16.3–16.7 s`).
+- **An toàn bộ nhớ chứng minh từ lúc biên dịch (0 GC, 0 `unsafe` trong Rul)**: Rul kiểm chứng tĩnh quyền sở hữu region (`5/64` region lõi, `14/64` toàn ứng dụng), biên mảng và cận vòng lặp trước khi sinh mã máy — loại bỏ lỗi use-after-free, tràn bộ đệm, phân mảnh heap và độ trễ dừng GC trong toàn bộ mã HTTP/auth/schema thuần Rul (`Peak RAM` chỉ **`6.28 MiB`** trên `x86_64` và **`5.91 MiB`** trên `ARM64` khi chịu tải `c=64`; bài đo SQLite gọi `libsqlite3.so` qua FFI tương tự C++, Rust và Go).
 - **Quyền tối thiểu (`CapabilityMask`)**: `enzy_wire`, `enzy_auth` (tự xóa bí mật sau băm bằng `wipe_sha`) và bộ kiểm schema chạy ở `cap 0x0` (không có quyền truy cập tệp, mạng hay syscall).
 
 ## Trạng thái v0.2.0 & Tài liệu
