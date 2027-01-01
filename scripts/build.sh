@@ -14,7 +14,7 @@ REGION_BUDGET=5
 BUDGET_DIRS=(src/wire src/auth src/reactor)
 # Pinned sources that tests may link. `deps` fetches them; set the two variables
 # to use copies you already have.
-RUL_TAG=v1.3.3
+RUL_TAG=v1.3.4
 RUL_EXT_REV=e999a8ff8d79a172797ff6da29a785231dba8538
 export RUL_STDLIB="${RUL_STDLIB:-build/deps/rul/stdlib}"
 export RUL_EXT="${RUL_EXT:-build/deps/rul-ext}"

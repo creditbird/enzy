@@ -292,7 +292,7 @@ The counts cover the whole process, start-up included. With `io_uring`, the `4` 
 
 ## Reproducing Locally
 
-Build the Enzy Gen v3 benchmark binary with native CPU codegen (`--target-cpu=native`; it needs a `rul` compiler built from `main` at `a611144` or later to reproduce these numbers):
+Build the Enzy Gen v3 benchmark binary with native CPU codegen (`--target-cpu=native`; requires official `rul` `v1.3.4+`, which includes `main` `a611144` and later, to reproduce these numbers):
 
 ```bash
 ./scripts/build.sh deps && ./scripts/build.sh cli

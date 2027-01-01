@@ -7,7 +7,7 @@ Web framework nối dây lúc build và bộ truy vấn SQL kiểm chứng tĩnh
 [English](./README.md) · **Tiếng Việt**
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](./LICENSE-APACHE)
-[![Rul: v1.3.3+](https://img.shields.io/badge/Rul-v1.3.3%2B-success.svg)](https://github.com/rul-lang/rul)
+[![Rul: v1.3.4+](https://img.shields.io/badge/Rul-v1.3.4%2B-success.svg)](https://github.com/rul-lang/rul)
 
 </div>
 
@@ -15,7 +15,7 @@ Web framework nối dây lúc build và bộ truy vấn SQL kiểm chứng tĩnh
 
 ## Bắt đầu nhanh
 
-Yêu cầu đã cài [`rul` v1.3.3+](https://github.com/rul-lang/rul) trong `PATH`:
+Yêu cầu đã cài [`rul` v1.3.4+](https://github.com/rul-lang/rul) trong `PATH`:
 
 ```bash
 git clone https://github.com/creditbird/enzy.git

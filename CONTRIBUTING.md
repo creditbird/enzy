@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to **Enzy**!
 
-Enzy is a compile-time wired web framework and offline typed SQL engine written in **100% pure [Rul](https://github.com/rul-lang/rul)** (`.rul` / `.rl`, v1.3.3+). Every contribution must keep linked services compact, statically verified, and predictable under load.
+Enzy is a compile-time wired web framework and offline typed SQL engine written in **100% pure [Rul](https://github.com/rul-lang/rul)** (`.rul` / `.rl`, v1.3.4+). Every contribution must keep linked services compact, statically verified, and predictable under load.
 
 ## Where to Start
 
