@@ -591,6 +591,7 @@ End 0
         ["--listen", "127.0.0.1:8080", "--listen", "127.0.0.1:8081", str(p_one)],
         ["--out", str(out_dup), "--out", str(out_dup), str(p_one)],
         ["--out", "", str(p_one)],
+        ["--reuseport", "--reuseport", str(p_one)],
     ]
     for cli_args in bad_cli:
         done = subprocess.run([str(ENZY), "gen", *cli_args], capture_output=True, text=True)
@@ -603,10 +604,16 @@ End 0
     run(str(ENZY), "gen", "--listen", "0.0.0.0:8080", "--out", str(out_zero), str(p_one))
     zero_text = (out_zero / "enzy_entry.gen.rul").read_text()
     check("enzy_reactor::listen(0, 8080)" in zero_text, "0.0.0.0:8080 did not emit listen(0, 8080)")
+    check("enzy_reactor::config" not in zero_text, "default gen without --reuseport must not emit config")
     check("json.src" not in zero_text and "enzy_schema::" not in zero_text,
           "app without @body must not add json_tape regions or enzy_schema imports")
     check(not (out_zero / "enzy_schema.gen.rul").exists(),
           "app without @schema must not emit enzy_schema.gen.rul")
+    count += 1
+
+    # Help mentions --reuseport
+    help_gen = run(str(ENZY), "gen", "--help")
+    check("[--reuseport]" in help_gen.stdout, f"gen --help missing --reuseport: {help_gen.stdout!r}")
     count += 1
 
     # App with @schema but NO @body must still keep the exact 5 runtime regions in enzy_entry.gen.rul
@@ -726,6 +733,98 @@ End 0
         check(done.returncode != 0, f"@init < 0 ({mode}): expected non-zero exit, got 0")
 
 
+def test_reuseport_gen(work):
+    """enzy gen --reuseport emits config(7, 1) before listen, rejects post-listen config(7, 1), and runs 2 workers."""
+    app = work / "rp_app.rul"
+    app.write_text('''cap NET|CLOCK|DIVERGE
+default fg=1 pol=simd
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.slots 2
+import region enzy.events 3
+import func enzy_wire::begin 0
+import func enzy_reactor::config 1
+export func rp::ok 2
+export func rp::post_cfg 3
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=4096 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=3 lo=1024 hi=1024 witness=i64:plain
+proof auto rule=func_sig target=0 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=3 lo=1 hi=i64 witness=i64
+func_region_effect func=0 slots=0,1 pre=owned post=owned
+func_region_effect func=1 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=2 slots=0,1 pre=owned post=owned
+func_region_effect func=3 slots=0,1,2,3 pre=owned post=owned
+# @route GET /ok
+# @auth scheme="none"
+Func rp::ok
+local %ctx = 0
+$b = Call enzy_wire::begin(%ctx, 200, 0)
+Return 0
+End 0
+# @route GET /after-listen
+# @auth scheme="none"
+Func rp::post_cfg
+local %ctx = 0
+$r = Call enzy_reactor::config(7, 1)
+$bad = CmpEq $r -1
+If $bad
+  $b = Call enzy_wire::begin(%ctx, 200, 0)
+  Return 0
+End
+Return 500
+End 0
+''')
+    port = free_port()
+    out = work / "rp_out"
+    out.mkdir()
+    run(str(ENZY), "gen", "--listen", f"127.0.0.1:{port}", "--reuseport", "--out", str(out), str(app))
+    entry_path = out / "enzy_entry.gen.rul"
+    entry_text = entry_path.read_text("utf-8")
+    check("import func enzy_reactor::config " in entry_text, "missing enzy_reactor::config import")
+    cfg_pos = entry_text.find("Call enzy_reactor::config(7, 1)")
+    lst_pos = entry_text.find(f"Call enzy_reactor::listen(2130706433, {port})")
+    check(cfg_pos >= 0 and lst_pos > cfg_pos, "config(7, 1) not emitted before listen()")
+    run("rul", "check", "--module", str(entry_path))
+    for mode, flags in (("plain", []), ("optimize", ["--optimize"])):
+        rl, exe = str(out / f"rp_{mode}.rl"), str(out / f"rp_{mode}")
+        run("rul", "link", *flags, *RUNTIME, str(app), str(entry_path), "-o", rl, "--entry", "app::main")
+        run("rul", "build", rl, "-o", exe)
+        p1 = subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        p2 = None
+        try:
+            deadline = time.time() + 5
+            while True:
+                try:
+                    socket.create_connection(("127.0.0.1", port), 0.2).close()
+                    break
+                except OSError:
+                    check(p1.poll() is None, f"rp worker 1 ({mode}) exited at start")
+                    check(time.time() < deadline, f"rp worker 1 ({mode}) did not listen")
+                    time.sleep(0.02)
+            p2 = subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.15)
+            check(p1.poll() is None and p2.poll() is None, f"rp worker 2 ({mode}) failed to share port")
+            for _ in range(32):
+                c = Client(port)
+                c.send(message("GET", "/ok"))
+                expect(c.read(), 200, b"")
+                c.sock.close()
+            c = Client(port)
+            c.send(message("GET", "/after-listen"))
+            expect(c.read(), 200, b"")
+            c.sock.close()
+            check(p1.poll() is None and p2.poll() is None, f"rp workers ({mode}) exited during requests")
+        finally:
+            for p in (p1, p2):
+                if p is not None:
+                    p.kill()
+                    p.wait()
+
+
 def main():
     global ENZY
     parser = argparse.ArgumentParser()
@@ -759,6 +858,13 @@ def main():
         except (AssertionError, subprocess.TimeoutExpired):
             failed += 1
             print("FAIL @init < 0 aborts startup")
+            traceback.print_exc()
+        try:
+            test_reuseport_gen(work)
+            print("PASS enzy gen --reuseport 2 workers on one port (plain + --optimize)")
+        except (AssertionError, OSError, subprocess.TimeoutExpired):
+            failed += 1
+            print("FAIL enzy gen --reuseport")
             traceback.print_exc()
         port, binaries = build(work)
         print("PASS two runs identical; plain and --optimize link")

@@ -4217,6 +4217,8 @@ RegionStore i64x1 2 34 -1 proof=2
 RegionStore i64x1 2 35 -1 proof=2
 RegionStore i64x1 2 36 -1 proof=2
 RegionStore i64x1 2 40 1000 proof=2
+# sg(G_REUSEPORT, 0)
+RegionStore i64x1 2 44 0 proof=2
 # _clock()
 $f63_v1 = Call 16()  # _clock
 # sg(G_LASTZERO, g(G_NOW)) and sg(G_PREV_CLK_MS, g(G_NOW))
@@ -4236,6 +4238,26 @@ local %top = 3
 local %sc1 = 4
 local %mc = 5
 
+# if opt == 7:
+$f64_o7 = CmpEq %opt 7
+If $f64_o7
+  # SO_REUSEPORT: allowed only before listen() and value must be 0 or 1
+  $f64_lfd = RegionLoad i64x1 2 0 proof=2
+  $f64_lfd0 = CmpEq $f64_lfd 0
+  $f64_lfde = MaskNot $f64_lfd0
+  If $f64_lfde
+    Return -1
+  End
+  $f64_v0 = CmpLt %value 0
+  $f64_v1 = CmpGt %value 1
+  $f64_vbad = MaskOr $f64_v0 $f64_v1
+  If $f64_vbad
+    Return -1
+  End
+  # sg(G_REUSEPORT, value)
+  RegionStore i64x1 2 44 %value proof=2
+  Return 0
+End
 # if opt < 1 or opt > 6:
 %sc0 = 1
 $f64_m2 = CmpLt %opt 1
@@ -4375,6 +4397,26 @@ $f65_a19 = Add %fd 0
 $f65_a20 = Add 1 0
 $f65_a21 = Add 1 0
 $f65_v18 = SysSetsockopt i64x1 a=$f65_a19 b=$f65_a20 c=$f65_a21
+# if g(G_REUSEPORT) != 0:
+$f65_rp = RegionLoad i64x1 2 44 proof=2
+$f65_rp0 = CmpEq $f65_rp 0
+$f65_rpon = MaskNot $f65_rp0
+If $f65_rpon
+  # r = sys_setsockopt(fd, 3, 1)  # SYS_SOCKOPT_REUSEPORT = 3
+  $f65_a61 = Add %fd 0
+  $f65_a62 = Add 3 0
+  $f65_a63 = Add 1 0
+  %r = SysSetsockopt i64x1 a=$f65_a61 b=$f65_a62 c=$f65_a63
+  # if r < 0:
+  $f65_m64 = CmpLt %r 0
+  If $f65_m64
+    # sys_close(fd)
+    $f65_a66 = Add %fd 0
+    $f65_v65 = SysClose i64x1 a=$f65_a66 b=0
+    # return r
+    Return %r
+  End
+End
 # for i in range(16):
 %i = 0
 Block

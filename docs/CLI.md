@@ -23,7 +23,7 @@ enzy -h | --help
 ### `enzy gen`
 
 ```text
-enzy gen [--listen IPV4:PORT] [--out DIR] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...
+enzy gen [--listen IPV4:PORT] [--out DIR] [--reuseport] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...
 ```
 
 Reads the listed application modules, validates all annotations and module declarations, and writes:
@@ -38,7 +38,7 @@ Reads the listed application modules, validates all annotations and module decla
 ### `enzy build`
 
 ```text
-enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...
+enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--reuseport] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...
 ```
 
 Runs all `enzy gen` analysis, performs additional link-time checks across the application modules, writes the same generated outputs as `enzy gen`, and writes an executable `build.sh` (mode `0755`) containing the exact `rul link` and `rul build` commands in topological dependency order.
@@ -62,6 +62,7 @@ Verifies every statement in `queries.sql` offline against `schema.sql` without o
 | `--spec-url URL` | `gen`, `build` | `/openapi.json` | URL embedded in `docs.html` (`data-url`) for Scalar to fetch the spec. Accepted prefixes: `/`, `./`, `../`, `http://`, `https://`. Unsafe schemes (`javascript:`, `data:`, `vbscript:`, `//`, `\`, empty or space-led values) are rejected with exit code `2`. |
 | `--bin NAME` | `build` | `app` | Default output binary name in `build.sh`. `1..128` bytes of `[A-Za-z0-9._-]`; must not start with `-` and must not be `.` or `..`. |
 | `--optimize` | `build` | off (plain) | Makes `--optimize` the default mode in `build.sh`. |
+| `--reuseport` | `gen`, `build` | off | Emits `enzy_reactor::config(7, 1)` before `enzy_reactor::listen` in `enzy_entry.gen.rul` so multiple worker processes can share one listening port via `SO_REUSEPORT`. |
 | `-h`, `--help` | all | — | Prints usage to stdout and exits `0`. |
 
 Each flag may appear at most once. Passing `--bin` or `--optimize` to `enzy gen` is a usage error (exit `2`).

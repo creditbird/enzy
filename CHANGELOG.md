@@ -2,6 +2,13 @@
 
 All notable changes to **Enzy** will be documented in this file.
 
+## [0.2.1] — 2027-01-01
+
+### Added
+- **Opt-In Multi-Process `SO_REUSEPORT`**:
+  - Added `enzy_reactor::config(7, 0|1)` (must be called before `enzy_reactor::listen`; default `0` preserves single-listener `EADDRINUSE` semantics) to enable `SO_REUSEPORT` (`SYS_SOCKOPT_REUSEPORT = 3`) on the listening socket with zero new runtime regions (`5/64` core budget preserved).
+  - Added `--reuseport` flag to both `enzy gen` and `enzy build`, emitting `enzy_reactor::config(7, 1)` immediately before `enzy_reactor::listen` in `enzy_entry.gen.rul` for multi-worker deployments (`nproc` processes sharing one port).
+
 ## [0.2.0] — 2027-01-01
 
 ### Added
