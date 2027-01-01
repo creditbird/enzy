@@ -746,6 +746,121 @@ def test_port_in_use():
         expect(srv.client().request("GET", "/plain"), 200)
 
 
+# 10b
+def test_reuseport_multiprocess():
+    # Out-of-range value for option 7 is rejected at startup.
+    bad = subprocess.run([BINARY, str(free_port()), "7=2"], capture_output=True, timeout=5)
+    check(bad.returncode == 1, "7=2 exit status %d" % bad.returncode)
+
+    # Explicit 7=0 preserves single-listener EADDRINUSE semantics.
+    with Server("7=0") as srv0:
+        second0 = subprocess.run([BINARY, str(srv0.port), "7=0"], capture_output=True, timeout=5)
+        check(second0.returncode == 1, "7=0 second listener exit status %d" % second0.returncode)
+        expect(srv0.client().request("GET", "/plain"), 200, b'{"ok":true}')
+
+    # Two workers sharing one loopback port with 7=1 (SO_REUSEPORT).
+    port = free_port()
+    log1 = tempfile.TemporaryFile()
+    log2 = tempfile.TemporaryFile()
+    p1 = p2 = None
+    clients = []
+    try:
+        p1 = subprocess.Popen([BINARY, str(port), "7=1"], stdout=subprocess.DEVNULL, stderr=log1)
+        deadline = time.time() + 3
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                check(p1.poll() is None, "worker 1 exited at start")
+                check(time.time() < deadline, "worker 1 does not listen")
+                time.sleep(0.02)
+
+        p2 = subprocess.Popen([BINARY, str(port), "7=1"], stdout=subprocess.DEVNULL, stderr=log2)
+        deadline = time.time() + 3
+        while True:
+            check(p2.poll() is None, "worker 2 exited at start")
+            try:
+                if len(os.listdir("/proc/%d/fd" % p2.pid)) >= 6:
+                    break
+            except OSError:
+                pass
+            check(time.time() < deadline, "worker 2 did not finish setup")
+            time.sleep(0.02)
+        time.sleep(0.05)
+        check(p1.poll() is None and p2.poll() is None, "worker exited before traffic")
+
+        # 64 independent sockets let the kernel 4-tuple hash distribute across both workers.
+        nreq = 64
+        clients = [Client(port) for _ in range(nreq)]
+        for c in clients:
+            c.send(request_bytes("GET", "/plain"))
+        for c in clients:
+            expect(c.response(), 200, b'{"ok":true}')
+            c.close()
+        clients.clear()
+        check(p1.poll() is None and p2.poll() is None, "worker exited during traffic")
+
+        # Drain one worker cleanly; wait for it to exit 0.
+        d1 = Client(port)
+        st1, hdr1, _ = d1.request("POST", "/drain")
+        check(st1 == 200 and hdr1.get("connection") == "close", "first drain failed: %d %r" % (st1, hdr1))
+        d1.eof()
+        d1.close()
+
+        deadline = time.time() + 3
+        first_done = survivor = None
+        first_log = survivor_log = None
+        while time.time() < deadline:
+            r1, r2 = p1.poll(), p2.poll()
+            if r1 is not None or r2 is not None:
+                if r1 is not None:
+                    first_done, first_log, survivor, survivor_log = p1, log1, p2, log2
+                else:
+                    first_done, first_log, survivor, survivor_log = p2, log2, p1, log1
+                break
+            time.sleep(0.02)
+        check(first_done is not None, "no worker exited after first drain")
+        check(first_done.returncode == 0, "first worker exited with %d" % first_done.returncode)
+        first_log.seek(0)
+        check(b"drained stat8=0" in first_log.read(), "first worker missing drained marker")
+        check(survivor.poll() is None, "both workers exited after one drain")
+
+        # Query /stat on the sole surviving worker: total connections across both workers
+        # before /stat is 1 (startup probe) + nreq (64) + 1 (first drain) = 66, plus 1 (/stat) = 67.
+        sc = Client(port)
+        st_s, _, body_s = sc.request("GET", "/stat")
+        sc.close()
+        check(st_s == 200, "survivor stat status %d" % st_s)
+        surv_acc = json.loads(body_s)["2"]
+        # Both workers must have accepted real /plain requests (>= 3 and <= 64 out of 67 total).
+        check(3 <= surv_acc <= nreq, "traffic did not distribute across both workers: survivor accepted=%d" % surv_acc)
+
+        # Drain the second worker cleanly and verify exit 0.
+        d2 = Client(port)
+        st2, hdr2, _ = d2.request("POST", "/drain")
+        check(st2 == 200 and hdr2.get("connection") == "close", "second drain failed: %d %r" % (st2, hdr2))
+        d2.eof()
+        d2.close()
+        rc2 = survivor.wait(timeout=3)
+        check(rc2 == 0, "second worker exited with %d" % rc2)
+        survivor_log.seek(0)
+        check(b"drained stat8=0" in survivor_log.read(), "second worker missing drained marker")
+    finally:
+        for c in clients:
+            c.close()
+        for p in (p1, p2):
+            if p is not None and p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait()
+        log1.close()
+        log2.close()
+
+
 # 11
 def test_auth_and_rate_limit():
     with Server() as srv:

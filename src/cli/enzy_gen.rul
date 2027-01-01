@@ -2620,6 +2620,11 @@ data seg 0 {
   K957 = hex "646f63732e68746d6c"  # offset 19707, length 9
   K958 = hex "656e7a795f736368656d612e67656e2e72756c"  # offset 19716, length 19
   K959 = hex "656e7a795f656e7472792e67656e2e72756c"  # offset 19735, length 18
+  K960 = hex "2d2d7265757365706f7274"  # offset 19753, length 11
+  K961 = hex "75736167653a20656e7a79206275696c64205b2d2d6c697374656e20495056343a504f52545d205b2d2d6f7574204449525d205b2d2d62696e204e414d455d205b2d2d6f7074696d697a655d205b2d2d7265757365706f72745d205b2d2d7469746c6520544558545d205b2d2d76657273696f6e20544558545d205b2d2d737065632d75726c2055524c5d2046494c452e72756c2e2e2e0a"  # offset 19764, length 152
+  K962 = hex "75736167653a20656e7a792067656e205b2d2d6c697374656e20495056343a504f52545d205b2d2d6f7574204449525d205b2d2d7265757365706f72745d205b2d2d7469746c6520544558545d205b2d2d76657273696f6e20544558545d205b2d2d737065632d75726c2055524c5d2046494c452e72756c2e2e2e0a"  # offset 19916, length 124
+  K963 = hex "696d706f72742066756e6320656e7a795f72656163746f723a3a636f6e66696720"  # offset 20040, length 33
+  K964 = hex "43616c6c20656e7a795f72656163746f723a3a636f6e66696728372c203129"  # offset 20073, length 31
 }
 
 # func 6: die_usage()
@@ -2629,11 +2634,11 @@ Func 6
 $f6_t1 = RegionLoad i64x1 2 54
 $f6_m2 = CmpEq $f6_t1 1
 If $f6_m2
-  # _msg(L("usage: enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
-  $f6_v3 = Call 8(138)  # _msg
+  # _msg(L("usage: enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--reuseport] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
+  $f6_v3 = Call 8(84885733638296)  # _msg
 Else
-  # _msg(L("usage: enzy gen [--listen IPV4:PORT] [--out DIR] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
-  $f6_v4 = Call 8(592705486958)  # _msg
+  # _msg(L("usage: enzy gen [--listen IPV4:PORT] [--out DIR] [--reuseport] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
+  $f6_v4 = Call 8(85538568667260)  # _msg
 End
 # sys_exit(2)
 $f6_a6 = Add 2 0
@@ -2651,11 +2656,11 @@ RegionStore i64x1 2 3 0
 $f7_t1 = RegionLoad i64x1 2 54
 $f7_m2 = CmpEq $f7_t1 1
 If $f7_m2
-  # _puts(L("usage: enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
-  $f7_v3 = Call 11(138)  # _puts
+  # _puts(L("usage: enzy build [--listen IPV4:PORT] [--out DIR] [--bin NAME] [--optimize] [--reuseport] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
+  $f7_v3 = Call 11(84885733638296)  # _puts
 Else
-  # _puts(L("usage: enzy gen [--listen IPV4:PORT] [--out DIR] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
-  $f7_v4 = Call 11(592705486958)  # _puts
+  # _puts(L("usage: enzy gen [--listen IPV4:PORT] [--out DIR] [--reuseport] [--title TEXT] [--version TEXT] [--spec-url URL] FILE.rul...\n"))
+  $f7_v4 = Call 11(85538568667260)  # _puts
 End
 # sys_write_out(1, 0, g(G_OUT))
 $f7_a6 = Add 1 0
@@ -9605,6 +9610,10 @@ RegionStore i64x1 2 62 0
 RegionStore i64x1 2 63 0
 # tb(G_SEEN_OPT, 0)
 RegionStore i64x1 2 64 0
+# tb(G_REUSEPORT, 0)
+RegionStore i64x1 2 76 0
+# tb(G_SEEN_REUSEPORT, 0)
+RegionStore i64x1 2 77 0
 # while i < argc:
 Block
   Loop
@@ -9933,32 +9942,50 @@ Block
                     # tb(G_OPT, 1)
                     RegionStore i64x1 2 63 1
                   Else
-                    # elif _starts(a, L("-")) == 1:
-                    $f90_t137 = Call 25(%a, 16978005721089)  # _starts
-                    $f90_m138 = CmpEq $f90_t137 1
-                    If $f90_m138
-                      # _die_usage()
-                      $f90_v139 = Call 6()  # _die_usage
-                    Else
-                      # m = g(G_NMOD)
-                      %m = RegionLoad i64x1 2 4
-                      # if m >= 64:
-                      $f90_m140 = CmpLt %m 64
-                      $f90_m141 = MaskNot $f90_m140
-                      If $f90_m141
-                        # _msg(L("too many input files (max 64)\n"))
-                        $f90_v142 = Call 8(16982300688414)  # _msg
-                        # sys_exit(1)
-                        $f90_a144 = Add 1 0
-                        _ = SysExit $f90_a144
+                    # elif _eqlit(a, L("--reuseport")) == 1:
+                    $f90_t151 = Call 19(%a, 84838488997899)  # _eqlit
+                    $f90_m152 = CmpEq $f90_t151 1
+                    If $f90_m152
+                      # if g(G_SEEN_REUSEPORT) != 0:
+                      $f90_t153 = RegionLoad i64x1 2 77
+                      $f90_m154 = CmpEq $f90_t153 0
+                      $f90_m155 = MaskNot $f90_m154
+                      If $f90_m155
+                        # _die_usage()
+                        $f90_v156 = Call 6()  # _die_usage
                       End
-                      # tb(MOD + m * 4, a)
-                      $f90_t146 = Mul %m 4
-                      $f90_t145 = Add 100 $f90_t146
-                      RegionStore i64x1 2 $f90_t145 %a
-                      # tb(G_NMOD, m + 1)
-                      $f90_t147 = Add %m 1
-                      RegionStore i64x1 2 4 $f90_t147
+                      # tb(G_SEEN_REUSEPORT, 1)
+                      RegionStore i64x1 2 77 1
+                      # tb(G_REUSEPORT, 1)
+                      RegionStore i64x1 2 76 1
+                    Else
+                      # elif _starts(a, L("-")) == 1:
+                      $f90_t137 = Call 25(%a, 16978005721089)  # _starts
+                      $f90_m138 = CmpEq $f90_t137 1
+                      If $f90_m138
+                        # _die_usage()
+                        $f90_v139 = Call 6()  # _die_usage
+                      Else
+                        # m = g(G_NMOD)
+                        %m = RegionLoad i64x1 2 4
+                        # if m >= 64:
+                        $f90_m140 = CmpLt %m 64
+                        $f90_m141 = MaskNot $f90_m140
+                        If $f90_m141
+                          # _msg(L("too many input files (max 64)\n"))
+                          $f90_v142 = Call 8(16982300688414)  # _msg
+                          # sys_exit(1)
+                          $f90_a144 = Add 1 0
+                          _ = SysExit $f90_a144
+                        End
+                        # tb(MOD + m * 4, a)
+                        $f90_t146 = Mul %m 4
+                        $f90_t145 = Add 100 $f90_t146
+                        RegionStore i64x1 2 $f90_t145 %a
+                        # tb(G_NMOD, m + 1)
+                        $f90_t147 = Add %m 1
+                        RegionStore i64x1 2 4 $f90_t147
+                      End
                     End
                   End
                 End
@@ -16518,6 +16545,19 @@ If $f152_m34
     End
   End
 End
+# if g(G_REUSEPORT) == 1:
+$f152_rp = RegionLoad i64x1 2 76
+$f152_mrp = CmpEq $f152_rp 1
+If $f152_mrp
+  # cur = APP_ID0 + nf + g(G_NSCH_IMP)
+  $f152_c0 = Add 24 %nf
+  $f152_c1 = RegionLoad i64x1 2 53
+  %cur = Add $f152_c0 $f152_c1
+  # _put2(L("import func enzy_reactor::config "), cur)
+  $f152_v53 = Call 138(86071144611873, %cur)  # _put2
+  # _putc(10)
+  $f152_v54 = Call 9(10)  # _putc
+End
 # return 0
 Return 0
 End 0
@@ -16739,6 +16779,15 @@ If $f156_m41
   $f156_t48 = RegionLoad i64x1 2 53
   %base = Add %base $f156_t48
 End
+# if g(G_REUSEPORT) == 1:
+$f156_rp = RegionLoad i64x1 2 76
+$f156_mrp = CmpEq $f156_rp 1
+If $f156_mrp
+  # _sig(base, 2)
+  $f156_v54 = Call 153(%base, 2)  # _sig
+  # base += 1
+  %base = Add %base 1
+End
 # _sig(base, 0)
 $f156_v49 = Call 153(%base, 0)  # _sig
 # for i in range(base + 1, last):
@@ -16927,6 +16976,15 @@ If $f158_m24
   $f158_t43 = RegionLoad i64x1 2 53
   %base = Add %base $f158_t43
 End
+# if g(G_REUSEPORT) == 1:
+$f158_rp = RegionLoad i64x1 2 76
+$f158_mrp = CmpEq $f158_rp 1
+If $f158_mrp
+  # _effmask(base, 27)
+  $f158_v48 = Call 157(%base, 27)  # _effmask
+  # base += 1
+  %base = Add %base 1
+End
 # for i in range(base, last + 1):
 %i = %base
 Block
@@ -17057,6 +17115,23 @@ If $f159_m33
   $f159_v41 = Call 143(2)  # _trapline
   # _end(0)
   $f159_v42 = Call 145(0)  # _end
+End
+# if g(G_REUSEPORT) == 1:
+$f159_rp = RegionLoad i64x1 2 76
+$f159_mrp = CmpEq $f159_rp 1
+If $f159_mrp
+  # v = _def(0)
+  %v = Call 141(0)  # _def
+  # _line(L("Call enzy_reactor::config(7, 1)"))
+  $f159_v56 = Call 137(86212878532639)  # _line
+  # m = _cmp(0, L("CmpLt"), v, 0)
+  %m = Call 146(0, 19808389169157, %v, 0)  # _cmp
+  # _ifopen(0, m, 0)
+  $f159_v57 = Call 144(0, %m, 0)  # _ifopen
+  # _trapline(2)
+  $f159_v58 = Call 143(2)  # _trapline
+  # _end(0)
+  $f159_v59 = Call 145(0)  # _end
 End
 # v = _def(0)
 %v = Call 141(0)  # _def
@@ -18874,10 +18949,12 @@ RegionStore i64x1 2 3 0
 %nr = RegionLoad i64x1 2 12
 # ng = g(G_NGROUP)
 %ng = RegionLoad i64x1 2 30
-# setup = APP_ID0 + nf + g(G_NSCH_IMP)
+# setup = APP_ID0 + nf + g(G_NSCH_IMP) + g(G_REUSEPORT)
 $f185_t1 = Add 24 %nf
 $f185_t2 = RegionLoad i64x1 2 53
-%setup = Add $f185_t1 $f185_t2
+$f185_t2b = Add $f185_t1 $f185_t2
+$f185_t2c = RegionLoad i64x1 2 76
+%setup = Add $f185_t2b $f185_t2c
 # match0 = setup + 1
 %match0 = Add %setup 1
 # route0 = match0 + ng

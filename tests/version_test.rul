@@ -23,7 +23,7 @@ proof 8 rule=func_region_effect func=3 slot=none pre=owned post=owned
 
 $fn_main = Func enzy_version_test::main
 $ver = Call enzy::version_packed()
-$ok_ver = CmpEq $ver 200
+$ok_ver = CmpEq $ver 201
 If $ok_ver
 Else
   $t1 = Div 1 0

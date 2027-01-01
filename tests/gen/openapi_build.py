@@ -25,12 +25,14 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 
-from run import APP, READER, ROOT, WRITER, Server, check, expect, free_port, key, run
+from run import APP, READER, ROOT, WRITER, Client, Server, check, expect, free_port, key, message, run
 
 ROOT_KEYS = {
     "openapi", "info", "jsonSchemaDialect", "servers", "paths",
@@ -590,6 +592,8 @@ End 0
     for argv in (["-h"], ["--help"], ["gen", "--help"], ["build", "--help"]):
         done = subprocess.run([enzy, *argv], cwd=ROOT, capture_output=True, text=True)
         check(done.returncode == 0 and "usage:" in done.stdout, f"{argv}: got {done.returncode} {done.stdout!r}")
+        if argv[0] in ("gen", "build"):
+            check("[--reuseport]" in done.stdout, f"{argv}: missing [--reuseport] in {done.stdout!r}")
 
     # Usage errors (exit 2)
     usage_cases = [
@@ -599,6 +603,8 @@ End 0
         ["build", "--nope", str(p_ok)],
         ["gen", "--bin", "x", str(p_ok)],
         ["gen", "--optimize", str(p_ok)],
+        ["gen", "--reuseport", "--reuseport", str(p_ok)],
+        ["build", "--reuseport", "--reuseport", str(p_ok)],
         ["build", "--bin", "", str(p_ok)],
         ["build", "--bin", "..", str(p_ok)],
         ["build", "--bin", "-bad", str(p_ok)],
@@ -726,6 +732,53 @@ End 0
     return len(usage_cases) + len(err_cases) + 4
 
 
+def test_build_reuseport(enzy, work):
+    """enzy build --reuseport generates config(7, 1) before listen and runs 2 workers on one port (plain + --optimize)."""
+    port = free_port()
+    out1, out2 = work / "rp_b1", work / "rp_b2"
+    out1.mkdir()
+    out2.mkdir()
+    run(enzy, "build", "--listen", f"127.0.0.1:{port}", "--reuseport", "--bin", "orders-rp", "--out", str(out1), *APP)
+    run(enzy, "build", "--listen", f"127.0.0.1:{port}", "--reuseport", "--bin", "orders-rp", "--out", str(out2), *APP)
+    entry1 = (out1 / "enzy_entry.gen.rul").read_text("utf-8")
+    check(entry1 == (out2 / "enzy_entry.gen.rul").read_text("utf-8"), "enzy build --reuseport not deterministic")
+    check("import func enzy_reactor::config " in entry1, "missing import func enzy_reactor::config")
+    cfg_pos = entry1.find("Call enzy_reactor::config(7, 1)")
+    lst_pos = entry1.find(f"Call enzy_reactor::listen(2130706433, {port})")
+    check(cfg_pos >= 0 and lst_pos > cfg_pos, "config(7, 1) not emitted before listen() in enzy build --reuseport")
+
+    bsh = str(out1 / "build.sh")
+    for mode, extra in (("plain", []), ("opt", ["--optimize"])):
+        exe = str(out1 / f"orders-rp-{mode}")
+        run(bsh, *extra, "-o", exe)
+        p1 = subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        p2 = None
+        try:
+            deadline = time.time() + 5
+            while True:
+                try:
+                    socket.create_connection(("127.0.0.1", port), 0.2).close()
+                    break
+                except OSError:
+                    check(p1.poll() is None, f"build --reuseport worker 1 ({mode}) exited at start")
+                    check(time.time() < deadline, f"build --reuseport worker 1 ({mode}) did not listen")
+                    time.sleep(0.02)
+            p2 = subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.15)
+            check(p1.poll() is None and p2.poll() is None, f"build --reuseport worker 2 ({mode}) failed to share port")
+            for _ in range(32):
+                c = Client(port)
+                c.send(message("GET", "/plain"))
+                expect(c.read(), 200, b'{"ok":true}')
+                c.sock.close()
+            check(p1.poll() is None and p2.poll() is None, f"build --reuseport workers ({mode}) exited during requests")
+        finally:
+            for p in (p1, p2):
+                if p is not None:
+                    p.kill()
+                    p.wait()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--enzy", default="build/enzy")
@@ -744,6 +797,8 @@ def main():
              lambda: test_build_manual_schema_without_body(enzy, work)),
             ("array<arrayItem> schema prefix in gen + openapi.json",
              lambda: test_array_prefix_schema_name(enzy, work)),
+            ("enzy build --reuseport 2 workers on one port (plain & --optimize)",
+             lambda: test_build_reuseport(enzy, work)),
             ("enzy build & CLI errors", lambda: test_build_and_cli_errors(enzy, work)),
         ):
             try:
